@@ -4,7 +4,7 @@ use crate::logic::{self, Action};
 use crate::music::{self, Asked, Filter};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use windows::Foundation::{IAsyncOperation, TypedEventHandler};
 use windows::Media::Control::*;
 use windows::Storage::Streams::DataReader;
@@ -15,6 +15,8 @@ use windows::Win32::UI::Shell::{IShellItem, SHCreateItemFromParsingName, SIGDN_N
 use windows::core::{Error, HSTRING, Result};
 
 const TICKS: f64 = 10_000_000.0;
+/// Before asking Windows again after it failed to answer.
+const RETRY: Duration = Duration::from_secs(30);
 
 /// The one of the island, for the bar.
 static MAIN: Mutex<Option<Media>> = Mutex::new(None);
@@ -40,6 +42,14 @@ impl Track {
     pub fn position(&self) -> f64 {
         let age = (now() - self.reported_at) as f64 / TICKS;
         logic::position(self.reported, age, self.rate, self.playing, self.duration)
+    }
+
+    /// When to ask Windows again if it says nothing more: its media service hangs when a player
+    /// does, and the music shown would then stay for ever.
+    fn overdue(&self) -> Option<Instant> {
+        let age = (now() - self.reported_at) as f64 / TICKS;
+        let left = logic::overdue(self.reported, age, self.rate, self.playing, self.duration)?;
+        Instant::now().checked_add(Duration::try_from_secs_f64(left).ok()?)
     }
 
     /// Shows a click at once: players take up to a second to tell that they paused.
@@ -96,8 +106,37 @@ impl Media {
         let track = Arc::new(Mutex::new(None));
         let (shared, events) = (track.clone(), tx.clone());
         std::thread::spawn(move || {
-            if let Err(e) = run(&shared, events, rx, filter, &*tell) {
-                crate::log(&format!("media stopped: {e}"));
+            unsafe {
+                let _ = RoInitialize(RO_INIT_MULTITHREADED);
+            }
+            let mut filter = filter;
+            let mut told = false;
+            loop {
+                let mut connected = false;
+                if let Err(e) = run(&shared, &events, &rx, &mut filter, &*tell, &mut connected)
+                    && !std::mem::replace(&mut told, true)
+                {
+                    crate::log(&format!("media: Windows does not answer: {e}"));
+                }
+                if connected {
+                    told = false;
+                } else {
+                    *shared.lock().unwrap() = None;
+                    tell();
+                }
+                let wait = if connected {
+                    Duration::from_secs(1)
+                } else {
+                    RETRY
+                };
+                let until = Instant::now() + wait;
+                // The clicks of that time are for a session that is gone.
+                while let Ok(msg) = rx.recv_timeout(until.saturating_duration_since(Instant::now()))
+                {
+                    if let Msg::Filter(new) = msg {
+                        filter = new;
+                    }
+                }
             }
         });
         let media = Media { track, tx, notify };
@@ -122,14 +161,15 @@ impl Media {
 
 type Session = GlobalSystemMediaTransportControlsSession;
 
+/// Follows the sessions until Windows has to be asked again from the start.
 fn run(
     shared: &Mutex<Option<Track>>,
-    tx: Sender<Msg>,
-    rx: Receiver<Msg>,
-    mut filter: Filter,
+    tx: &Sender<Msg>,
+    rx: &Receiver<Msg>,
+    filter: &mut Filter,
     notify: &dyn Fn(),
+    connected: &mut bool,
 ) -> Result<()> {
-    unsafe { RoInitialize(RO_INIT_MULTITHREADED)? };
     let manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()?.join()?;
     let on_session = tx.clone();
     let _registration = manager.CurrentSessionChanged(&TypedEventHandler::new(move |_, _| {
@@ -143,6 +183,8 @@ fn run(
         Ok(())
     }))?;
 
+    *connected = true;
+
     let mut session: Option<Session> = None;
     // Those of the other sessions, while one may have to take the place of a hidden one.
     let mut plays = vec![];
@@ -152,20 +194,23 @@ fn run(
     let mut _doing = None;
     let _ = tx.send(Msg::Session);
     loop {
-        let asked = shared.lock().unwrap().as_ref().and_then(|t| t.asked);
-        let msg = match asked {
-            Some(asked) => {
-                match rx.recv_timeout(asked.until.saturating_duration_since(Instant::now())) {
-                    Err(RecvTimeoutError::Timeout) => {
-                        if let Some(t) = shared.lock().unwrap().as_mut() {
-                            t.asked = None;
-                        }
-                        Msg::State
+        let (asked, overdue) = shared
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map_or((None, None), |t| (t.asked, t.overdue()));
+        let msg = match asked.map(|a| a.until).or(overdue) {
+            Some(until) => match rx.recv_timeout(until.saturating_duration_since(Instant::now())) {
+                Err(RecvTimeoutError::Timeout) if asked.is_none() => return Ok(()),
+                Err(RecvTimeoutError::Timeout) => {
+                    if let Some(t) = shared.lock().unwrap().as_mut() {
+                        t.asked = None;
                     }
-                    Err(RecvTimeoutError::Disconnected) => break,
-                    Ok(msg) => msg,
+                    Msg::State
                 }
-            }
+                Err(RecvTimeoutError::Disconnected) => break,
+                Ok(msg) => msg,
+            },
             None => match rx.recv() {
                 Ok(msg) => msg,
                 Err(_) => break,
@@ -175,25 +220,40 @@ fn run(
             Msg::Others if filter.is_open() => continue,
             Msg::Session | Msg::Others | Msg::Filter(_) => {
                 if let Msg::Filter(new) = msg {
-                    filter = new;
+                    *filter = new;
                 }
                 drop(registrations.take());
                 plays.clear();
-                session = manager.GetCurrentSession().ok();
-                if !filter.is_open() && !session.as_ref().is_some_and(|s| allowed(&filter, s)) {
+                session = match manager.GetCurrentSession() {
+                    Ok(s) => Some(s),
+                    // Nothing plays: an empty answer, which is no failure.
+                    Err(e) if e.code().is_ok() => None,
+                    Err(e) => return Err(e),
+                };
+                if !filter.is_open() && !session.as_ref().is_some_and(|s| allowed(filter, s)) {
                     let all = sessions(&manager);
-                    plays.extend(all.iter().filter_map(|s| on_play(s, &tx).ok()));
-                    session = choose(&filter, all);
+                    plays.extend(all.iter().filter_map(|s| on_play(s, tx).ok()));
+                    session = choose(filter, all);
                 }
                 if let Some(s) = &session {
-                    registrations = subscribe(s, &tx).ok();
+                    registrations = subscribe(s, tx).ok();
                 }
                 refresh(session.as_ref(), shared, &mut cover_id);
             }
             Msg::Properties => refresh(session.as_ref(), shared, &mut cover_id),
             Msg::State => {
-                if let (Some(s), Some(t)) = (&session, shared.lock().unwrap().as_mut()) {
-                    let _ = read_state(s, t);
+                // Read without the lock: a player that hangs would freeze the island with it.
+                let shown = shared.lock().unwrap().clone();
+                if let (Some(s), Some(mut t)) = (&session, shown) {
+                    let clicked = t.asked.map(|a| a.at);
+                    let read = read_state(s, &mut t);
+                    if let Some(shown) = shared.lock().unwrap().as_mut()
+                        // A click since then: its own answer comes.
+                        && shown.asked.map(|a| a.at) == clicked
+                    {
+                        *shown = t;
+                    }
+                    read?;
                 }
             }
             Msg::Do(action) => {
@@ -378,6 +438,27 @@ fn act(
             let start = s.GetTimelineProperties()?.StartTime()?.duration;
             let ticks = start + (f as f64 * duration * TICKS) as i64;
             s.TryChangePlaybackPositionAsync(ticks)
+        }
+    }
+}
+
+/// `--probe-media`: logs for 90 seconds which app the island would show, without what it plays.
+pub fn probe() {
+    let (tx, rx) = channel();
+    let media = Media::start(Filter::default(), move || {
+        let _ = tx.send(());
+    });
+    let end = Instant::now() + Duration::from_secs(90);
+    let mut last = None;
+    while rx
+        .recv_timeout(end.saturating_duration_since(Instant::now()))
+        .is_ok()
+    {
+        let track = media.track.lock().unwrap();
+        let seen = track.as_ref().map(|t| (t.app.clone(), t.playing));
+        if last.as_ref() != Some(&seen) {
+            crate::log(&format!("media: {seen:?}"));
+            last = Some(seen);
         }
     }
 }

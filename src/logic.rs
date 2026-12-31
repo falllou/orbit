@@ -720,6 +720,17 @@ pub fn position(reported: f64, age: f64, rate: f64, playing: bool, duration: f64
     }
 }
 
+/// Seconds until a track should have ended for a while without its player telling anything.
+/// `None` when that moment is unknown, or already past: nothing is asked twice.
+pub fn overdue(reported: f64, age: f64, rate: f64, playing: bool, duration: f64) -> Option<f64> {
+    const GRACE: f64 = 5.0;
+    if !playing || duration <= 0.0 || rate <= 0.0 {
+        return None;
+    }
+    let left = (duration - reported) / rate - age + GRACE;
+    (left > 0.0).then_some(left)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1082,5 +1093,16 @@ mod tests {
     fn a_copy_fits_on_one_line() {
         assert_eq!(one_line("  a\r\n\tb "), "a b");
         assert_eq!(one_line(&"é".repeat(500)).chars().count(), 120);
+    }
+
+    #[test]
+    fn a_track_past_its_end_is_asked_about_once() {
+        assert_eq!(overdue(60.0, 10.0, 1.0, true, 100.0), Some(35.0));
+        assert_eq!(overdue(60.0, 10.0, 2.0, true, 100.0), Some(15.0));
+        assert_eq!(overdue(60.0, 45.0, 1.0, true, 100.0), None);
+        // Paused, a live stream, or a rate that makes no sense.
+        assert_eq!(overdue(60.0, 10.0, 1.0, false, 100.0), None);
+        assert_eq!(overdue(60.0, 10.0, 1.0, true, 0.0), None);
+        assert_eq!(overdue(60.0, 10.0, 0.0, true, 100.0), None);
     }
 }

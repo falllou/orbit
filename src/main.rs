@@ -161,6 +161,7 @@ fn main() {
         Some("--probe-chat") => return chat::probe(),
         Some("--probe-notifications") => return notifications::probe(),
         Some("--probe-controls") => return controls::probe(),
+        Some("--probe-media") => return media::probe(),
         Some("--probe-memory") => return hub::probe_memory(),
         Some("--probe-bubble") => return bubble::probe(),
         Some("--probe-calls") => return calls::probe(),
