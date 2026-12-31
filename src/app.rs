@@ -15,6 +15,7 @@ use crate::extras::Do;
 use crate::home::{Button, Home, Square};
 use crate::hub::{self, Act, Group, Hub, Item};
 use crate::icons;
+use crate::install;
 use crate::json::Json;
 use crate::launcher;
 use crate::levels::{Change, Levels};
@@ -2739,6 +2740,8 @@ impl App {
             all.extend(h.sections());
         }
         all.insert(0, startup::section(french));
+        // The last one of its page.
+        all.push(install::section(french));
         all
     }
 
@@ -2814,6 +2817,20 @@ impl App {
                     "Windows refused."
                 };
                 w.fail(&change.id, refused);
+            }
+            return;
+        }
+        if change.id == install::ID {
+            if let Err(e) = install::open_uninstaller() {
+                crate::log(&format!("uninstall: {e}"));
+                let failed = if french() {
+                    "Le désinstalleur ne s'est pas ouvert. Passe par les applications installées de Windows."
+                } else {
+                    "The uninstaller did not open. Use the installed apps of Windows."
+                };
+                if let Some(w) = &self.window {
+                    w.fail(&change.id, failed);
+                }
             }
             return;
         }

@@ -35,7 +35,7 @@ You need Windows 11 on a 64-bit Intel or AMD processor. Windows 10 has not been 
 2. Open it. The program is not signed, so Windows may show a warning first.
 3. ORBIT offers to install itself for your account, without administrator rights.
 
-ORBIT can tell you when a new version is out, and update itself on a click: it asks you first, once. Opening a newer version by hand updates it too. Uninstall it from the settings of Windows, like any app. Only one option asks for an administrator: turning off the Start menu or the search of Windows.
+ORBIT can tell you when a new version is out, and update itself on a click: it asks you first, once. Opening a newer version by hand updates it too. Uninstall it from its own settings, on the About page, or from those of Windows, like any app. Only one option asks for an administrator: turning off the Start menu or the search of Windows.
 
 ## Privacy
 

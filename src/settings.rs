@@ -82,6 +82,8 @@ pub struct Section {
     pub page: Page,
     pub title: String,
     pub rows: Vec<Row>,
+    /// What it does cannot be undone: its title and buttons are red.
+    pub danger: bool,
 }
 
 impl Section {
@@ -90,7 +92,13 @@ impl Section {
             page,
             title: title.into(),
             rows,
+            danger: false,
         }
+    }
+
+    pub fn danger(mut self) -> Section {
+        self.danger = true;
+        self
     }
 }
 
@@ -2668,6 +2676,7 @@ mod win {
                 let Some(row) = ui.row(node) else {
                     continue;
                 };
+                let danger = ui.sections[item.section].danger;
                 let end = item.all.y + item.all.h;
                 if end < view.y || item.heading.map_or(item.all.y, |h| h.y) > h {
                     continue;
@@ -2684,7 +2693,8 @@ mod win {
                         h: 18.0,
                         ..r
                     };
-                    c.text(&title, line, &small);
+                    let color = if danger { colors.error } else { small.color };
+                    c.text(&title, line, &Text { color, ..small });
                     let y = r.y + r.h - 0.5;
                     c.line((r.x, y), (r.x + r.w, y), 1.0, colors.rule);
                 }
@@ -2694,7 +2704,15 @@ mod win {
                 c.text(&row.help, item.help, &lines(style(SMALL, colors.dim)));
                 let error = lines(style(SMALL, colors.error));
                 c.text(ui.error(&row.id), item.error, &error);
-                control(ui, c, colors, item, row, &editing);
+                if danger && !row.off {
+                    let red = Colors {
+                        text: colors.error,
+                        ..*colors
+                    };
+                    control(ui, c, &red, item, row, &editing);
+                } else {
+                    control(ui, c, colors, item, row, &editing);
+                }
                 match &row.kind {
                     Kind::Info(_) => ring(node, item.control, 6.0),
                     Kind::Text(_) | Kind::Color(_) | Kind::Secret { .. } | Kind::Keys(_) => {
@@ -3823,6 +3841,7 @@ mod win {
             all.extend(crate::extras::describe(french, &Default::default()));
             all.extend(crate::hub::describe(french, &crate::hotkeys::defaults()));
             all.insert(0, crate::startup::section(french));
+            all.push(crate::install::section(french));
             all
         };
         let own = |config: &Config, id: &str| {
