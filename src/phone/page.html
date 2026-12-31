@@ -1,0 +1,533 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="color-scheme" content="light dark">
+<title>ORBIT</title>
+<link rel="icon" href="data:,">
+<style nonce="{nonce}">
+:root {
+  --ground: #edf1f3; --card: #fff; --ink: #12171b; --soft: #55616a; --line: #d3dbe0;
+  --mint: #0a7560; --on-mint: #fff; --red: #b3261e;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #0c1013; --card: #181e23; --ink: #eef3f5; --soft: #9dabb4; --line: #2b343b;
+    --mint: #5ad6b4; --on-mint: #06231c; --red: #ff8a80;
+  }
+}
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; overscroll-behavior: none; }
+body {
+  background: var(--ground); color: var(--ink); font: 16px/1.4 system-ui, sans-serif;
+  display: flex; flex-direction: column; height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  -webkit-tap-highlight-color: transparent;
+}
+button, input, textarea { font: inherit; color: inherit; }
+button, .button {
+  min-height: 52px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 16px;
+  background: var(--card); touch-action: manipulation; user-select: none; -webkit-user-select: none;
+  display: grid; place-items: center; text-align: center; text-decoration: none; color: var(--ink);
+}
+button:active, .button:active { background: var(--line); }
+.main { background: var(--mint); border-color: var(--mint); color: var(--on-mint); font-weight: 600; }
+.main:active { background: var(--mint); opacity: .8; }
+.danger { color: var(--red); }
+:focus-visible { outline: 3px solid var(--mint); outline-offset: 2px; }
+input, textarea {
+  width: 100%; min-height: 52px; padding: 12px 16px; border: 1px solid var(--line);
+  border-radius: 16px; background: var(--card);
+}
+textarea { min-height: 104px; resize: none; display: block; }
+svg { width: 28px; height: 28px; fill: currentColor; }
+.island {
+  align-self: center; max-width: 90%; margin: 10px 0; padding: 8px 18px; border-radius: 99px;
+  background: #000; color: #fff; font-size: 14px; display: flex; gap: 10px; align-items: center;
+}
+.island i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #ffb454; }
+.island.on i { background: #5ad6b4; }
+.island span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+main { flex: 1; min-height: 0; display: flex; }
+section { flex: 1; min-width: 0; padding: 6px 16px 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+h2 { font-size: 14px; font-weight: 600; color: var(--soft); margin-top: 10px; }
+h2:first-child { margin-top: 0; }
+.row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; }
+.four { gap: 6px; }
+.four button { padding: 4px; font-size: 14px; }
+.tall > * { min-height: 84px; }
+.soft { color: var(--soft); font-size: 14px; }
+#pad {
+  flex: 1; min-height: 140px; border-radius: 28px; background: var(--card); border: 1px solid var(--line);
+  touch-action: none; display: grid; place-items: center; padding: 24px; text-align: center;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.keys { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.keys button { min-height: 44px; padding: 4px; font-size: 13px; border-radius: 12px; }
+nav { display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--line); background: var(--card); }
+nav button { border: 0; border-radius: 0; min-height: 60px; background: none; font-size: 13px; color: var(--soft); }
+nav button[aria-current] { color: var(--mint); font-weight: 600; box-shadow: inset 0 3px var(--mint); }
+ul { list-style: none; padding: 0; display: grid; gap: 8px; }
+li { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 12px 16px; }
+li b { font-weight: 600; overflow-wrap: anywhere; display: block; }
+li .button { margin-top: 8px; }
+progress { width: 100%; accent-color: var(--mint); }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 10px 16px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; }
+dt { color: var(--soft); }
+dd { text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+#mac { user-select: all; -webkit-user-select: all; font-weight: 600; }
+#file { position: absolute; opacity: 0; width: 1px; height: 1px; min-height: 0; padding: 0; }
+#file:focus-visible + label { outline: 3px solid var(--mint); outline-offset: 2px; }
+#door { justify-content: center; gap: 16px; }
+#join { display: grid; gap: 10px; }
+h1 { font-size: 26px; line-height: 1.2; }
+dialog { margin: auto; width: min(90%, 360px); border: 0; border-radius: 24px; padding: 20px; background: var(--card); color: var(--ink); }
+dialog::backdrop { background: #000a; }
+dialog p { margin: 8px 0 16px; }
+@media (orientation: landscape) and (max-height: 480px) {
+  nav button { min-height: 44px; }
+  .island { margin: 4px 0; }
+}
+</style>
+</head>
+<body>
+<div class="island" id="island" role="status"><i></i><span id="state">ORBIT</span></div>
+<main>
+  <section id="door">
+    <h1 data-t="hello"></h1>
+    <p id="advice" role="status"></p>
+    <form id="join" hidden>
+      <label for="me" data-t="me"></label>
+      <input id="me" maxlength="40" autocomplete="off" required>
+      <button class="main" data-t="join"></button>
+    </form>
+  </section>
+
+  <section id="t-pad" hidden>
+    <div id="pad" class="soft" data-t="pad"></div>
+    <div class="row">
+      <button data-hold="left" data-t="left"></button>
+      <button data-hold="right" data-t="right"></button>
+    </div>
+    <input id="typing" enterkeyhint="send" autocomplete="off" autocapitalize="off" spellcheck="false" data-p="typing">
+    <div class="keys">
+      <button data-k="escape">Esc</button><button data-k="tab">Tab</button>
+      <button data-k="windows">Win</button><button data-k="up" data-l="up">↑</button>
+      <button data-k="backspace" data-l="erase">⌫</button><button data-k="enter" data-l="enter">⏎</button>
+      <button data-k="copy" data-t="copy"></button><button data-k="paste" data-t="paste"></button>
+      <button data-k="left" data-l="toleft">←</button><button data-k="down" data-l="down">↓</button>
+      <button data-k="right" data-l="toright">→</button><button data-k="undo" data-t="undo"></button>
+    </div>
+  </section>
+
+  <section id="t-play" hidden>
+    <h2 data-t="music"></h2>
+    <div class="row tall">
+      <button data-k="previous" data-l="before"><svg viewBox="0 0 24 24"><path d="M5 5h3v14H5zM20 5v14L9 12z"/></svg></button>
+      <button class="main" data-k="play" data-l="play"><svg viewBox="0 0 24 24"><path d="M3 5v14l9-7zM14 5h3v14h-3zM19 5h3v14h-3z"/></svg></button>
+      <button data-k="next" data-l="after"><svg viewBox="0 0 24 24"><path d="M16 5h3v14h-3zM4 5v14l11-7z"/></svg></button>
+    </div>
+    <div class="row">
+      <button data-k="quieter" data-l="quieter">−</button>
+      <button data-k="mute" data-t="mute"></button>
+      <button data-k="louder" data-l="louder">+</button>
+    </div>
+    <h2 data-t="film"></h2>
+    <div class="row four">
+      <button data-k="left" data-t="back"></button>
+      <button data-k="space" data-t="pause"></button>
+      <button data-k="right" data-t="ahead"></button>
+      <button data-k="f" data-t="full"></button>
+    </div>
+    <h2 data-t="slides"></h2>
+    <div class="row tall">
+      <button data-k="pageup" data-t="prev"></button>
+      <button class="main" data-k="pagedown" data-t="nexts"></button>
+    </div>
+    <div class="row">
+      <button data-k="f5" data-t="begin"></button>
+      <button data-k="b" data-t="black"></button>
+      <button data-k="escape" data-t="end"></button>
+    </div>
+  </section>
+
+  <section id="t-files" hidden>
+    <h2 data-t="send"></h2>
+    <input id="file" type="file" multiple>
+    <label class="button main" for="file" data-t="choose"></label>
+    <p class="soft" data-t="where"></p>
+    <ul id="sending" aria-live="polite"></ul>
+    <h2><label for="text" data-t="text"></label></h2>
+    <textarea id="text" maxlength="30000"></textarea>
+    <button id="sendtext" data-t="sendtext"></button>
+    <h2 data-t="offers"></h2>
+    <p class="soft" id="none" data-t="none"></p>
+    <ul id="offers"></ul>
+  </section>
+
+  <section id="t-pc" hidden>
+    <dl id="status"></dl>
+    <div class="row">
+      <button data-power="lock" data-t="lock"></button>
+      <button data-power="sleep" data-t="sleep"></button>
+      <button data-power="shutdown" class="danger" data-t="shutdown"></button>
+    </div>
+    <h2 data-t="wake"></h2>
+    <p class="soft" data-t="wakewhy"></p>
+    <p id="mac"></p>
+  </section>
+</main>
+<nav id="tabs" hidden>
+  <button data-tab="pad" data-t="tpad"></button>
+  <button data-tab="play" data-t="tplay"></button>
+  <button data-tab="files" data-t="tfiles"></button>
+  <button data-tab="pc" data-t="tpc"></button>
+</nav>
+<dialog id="sure" aria-labelledby="question">
+  <h1 id="question"></h1>
+  <p id="consequence"></p>
+  <form method="dialog" class="row">
+    <button value="no" data-t="cancel"></button>
+    <button value="yes" class="main" id="yes"></button>
+  </form>
+</dialog>
+
+<script nonce="{nonce}">
+'use strict';
+const words = {
+  fr: {
+    hello: 'Relie ce téléphone à ton PC', me: 'Nom de ce téléphone', join: 'Relier',
+    scan: 'Sur le PC, ouvre « Téléphone » dans ORBIT, puis scanne le QR code avec l’appareil photo.',
+    ready: 'Le PC te demandera ensuite ton accord.', wait: 'Regarde ton PC : accepte ce téléphone.',
+    no: 'Refusé, ou code expiré. Affiche un nouveau QR code sur le PC.', slow: 'Trop d’essais. Attends une minute.',
+    lost: 'PC injoignable', on: 'Relié à ', off: 'Pas relié',
+    pad: 'Glisse pour bouger, touche pour cliquer. Deux doigts : défiler, ou clic droit.',
+    left: 'Clic gauche', right: 'Clic droit', typing: 'Écris ici, le PC tape en même temps',
+    up: 'Haut', down: 'Bas', toleft: 'Gauche', toright: 'Droite', erase: 'Effacer', enter: 'Entrée',
+    copy: 'Copier', paste: 'Coller', undo: 'Annuler',
+    music: 'Musique', before: 'Morceau précédent', play: 'Lecture ou pause', after: 'Morceau suivant',
+    quieter: 'Moins fort', louder: 'Plus fort', mute: 'Muet',
+    film: 'Film', back: 'Reculer', pause: 'Pause', ahead: 'Avancer', full: 'Plein écran',
+    slides: 'Diapositives', prev: 'Précédente', nexts: 'Suivante', begin: 'Démarrer', black: 'Écran noir', end: 'Quitter',
+    send: 'Envoyer au PC', choose: 'Choisir des fichiers', where: 'Ils arrivent dans Téléchargements, dossier ORBIT.',
+    text: 'Texte à envoyer', sendtext: 'Envoyer le texte', offers: 'Envoyés par le PC', none: 'Rien pour l’instant. Choisis un fichier dans ORBIT.',
+    save: 'Enregistrer', sent: 'Envoyé', failed: 'Échec de l’envoi', big: 'Trop gros (4 Go au plus)', full507: 'Plus assez de place sur le PC',
+    lock: 'Verrouiller', sleep: 'Veille', shutdown: 'Éteindre', cancel: 'Annuler',
+    qsleep: 'Mettre le PC en veille ?', qshutdown: 'Éteindre le PC ?',
+    csleep: 'Ce téléphone ne pourra pas le réveiller depuis cette page.',
+    cshutdown: 'Windows ferme les apps. Une app avec un travail non enregistré peut bloquer l’arrêt.',
+    wake: 'Réveiller le PC à distance',
+    wakewhy: 'Une page web ne peut pas envoyer le signal de réveil. Installe une app « Wake-on-LAN » et donne-lui l’adresse ci-dessous. Le réveil par le réseau doit être activé dans le BIOS et la carte réseau, et marche surtout par câble.',
+    tpad: 'Souris', tplay: 'Lecture', tfiles: 'Fichiers', tpc: 'PC',
+    cpu: 'Processeur', memory: 'Mémoire', free: 'Disque libre', battery: 'Batterie', plugged: 'branché', uptime: 'Allumé depuis',
+    units: ['o', 'Ko', 'Mo', 'Go', 'To'], d: 'j',
+  },
+  en: {
+    hello: 'Connect this phone to your PC', me: 'Name of this phone', join: 'Connect',
+    scan: 'On the PC, open “Phone” in ORBIT, then scan the QR code with the camera.',
+    ready: 'The PC will then ask for your approval.', wait: 'Look at your PC and accept this phone.',
+    no: 'Refused, or the code has expired. Show a new QR code on the PC.', slow: 'Too many tries. Wait a minute.',
+    lost: 'PC unreachable', on: 'Connected to ', off: 'Not connected',
+    pad: 'Slide to move, tap to click. Two fingers scroll, or right-click.',
+    left: 'Left click', right: 'Right click', typing: 'Write here, the PC types along',
+    up: 'Up', down: 'Down', toleft: 'Left', toright: 'Right', erase: 'Erase', enter: 'Enter',
+    copy: 'Copy', paste: 'Paste', undo: 'Undo',
+    music: 'Music', before: 'Previous track', play: 'Play or pause', after: 'Next track',
+    quieter: 'Quieter', louder: 'Louder', mute: 'Mute',
+    film: 'Film', back: 'Back', pause: 'Pause', ahead: 'Forward', full: 'Full screen',
+    slides: 'Slides', prev: 'Previous', nexts: 'Next', begin: 'Start', black: 'Black screen', end: 'Leave',
+    send: 'Send to the PC', choose: 'Choose files', where: 'They land in Downloads, in the ORBIT folder.',
+    text: 'Text to send', sendtext: 'Send the text', offers: 'Sent by the PC', none: 'Nothing yet. Choose a file in ORBIT.',
+    save: 'Save', sent: 'Sent', failed: 'Sending failed', big: 'Too big (4 GB at most)', full507: 'Not enough room on the PC',
+    lock: 'Lock', sleep: 'Sleep', shutdown: 'Shut down', cancel: 'Cancel',
+    qsleep: 'Put the PC to sleep?', qshutdown: 'Shut down the PC?',
+    csleep: 'This phone cannot wake it from this page.',
+    cshutdown: 'Windows closes the apps. An app with unsaved work may block it.',
+    wake: 'Wake the PC remotely',
+    wakewhy: 'A web page cannot send the wake signal. Install a “Wake-on-LAN” app and give it the address below. Waking over the network must be turned on in the BIOS and the network card, and mostly works over a cable.',
+    tpad: 'Mouse', tplay: 'Play', tfiles: 'Files', tpc: 'PC',
+    cpu: 'Processor', memory: 'Memory', free: 'Free disk', battery: 'Battery', plugged: 'plugged in', uptime: 'On for',
+    units: ['B', 'KB', 'MB', 'GB', 'TB'], d: 'd',
+  },
+};
+const lang = navigator.language.toLowerCase().startsWith('fr') ? 'fr' : 'en';
+const t = words[lang];
+const $ = id => document.getElementById(id);
+const all = (selector, act) => document.querySelectorAll(selector).forEach(act);
+document.documentElement.lang = lang;
+all('[data-t]', e => e.textContent = t[e.dataset.t]);
+all('[data-l]', e => e.setAttribute('aria-label', t[e.dataset.l]));
+all('[data-p]', e => { e.placeholder = t[e.dataset.p]; e.setAttribute('aria-label', t[e.dataset.p]); });
+
+const pause = ms => new Promise(done => setTimeout(done, ms));
+const make = (tag, text, parent) => {
+  const e = document.createElement(tag);
+  e.textContent = text;
+  parent?.append(e);
+  return e;
+};
+function size(n) {
+  let i = 0;
+  while (n >= 1000 && i < 4) { n /= 1000; i++; }
+  return n.toLocaleString(lang, { maximumFractionDigits: n < 10 && i ? 1 : 0 }) + ' ' + t.units[i];
+}
+
+// The connection. `inside` is false until the PC knows this phone.
+let inside = false, code = '', limit = 0;
+function show(text, on) {
+  $('state').textContent = text;
+  $('island').classList.toggle('on', on);
+}
+function door(advice) {
+  inside = false;
+  show(t.off, false);
+  $('advice').textContent = advice;
+  $('join').hidden = !code;
+  $('tabs').hidden = true;
+  all('section', s => s.hidden = s.id !== 'door');
+}
+async function call(path, body) {
+  const r = await fetch(path, body === undefined ? {} : { method: 'POST', body });
+  if (r.status === 401 && inside) door(t.scan);
+  if (!r.ok) throw r.status;
+  return r.json();
+}
+function open(tab) {
+  all('section', s => s.hidden = s.id !== 't-' + tab);
+  all('nav button', b => b.dataset.tab === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  if (tab === 'pc') status();
+}
+async function follow() {
+  let since = '';
+  for (;;) {
+    try {
+      const e = await call('/api/events' + since);
+      since = '?since=' + e.v;
+      if (!inside) {
+        inside = true;
+        $('tabs').hidden = false;
+        open('pad');
+      }
+      show(t.on + e.pc, true);
+      limit = e.max;
+      $('mac').textContent = e.mac;
+      $('none').hidden = e.offers.length > 0;
+      $('offers').replaceChildren(...e.offers.map(o => {
+        const li = make('li', '');
+        make('b', o.name, li);
+        make('span', size(o.size), li).className = 'soft';
+        const a = make('a', t.save, li);
+        a.className = 'button';
+        a.href = '/file/' + o.id;
+        a.download = o.name;
+        a.setAttribute('aria-label', t.save + ' ' + o.name);
+        return li;
+      }));
+    } catch (status) {
+      if (status === 401) return;
+      if (!inside && status === 429) return door(t.slow);
+      show(t.lost, false);
+      await pause(3000);
+    }
+  }
+}
+
+function arrive() {
+  code = /^#[0-9a-f]{32}$/.test(location.hash) ? location.hash.slice(1) : '';
+  // Out of the address and of the history: it serves once.
+  if (location.hash) history.replaceState(null, '', '/');
+  if (code) door(t.ready);
+}
+$('me').value = /iPhone|iPad|Android/.exec(navigator.userAgent)?.[0] ?? '';
+$('join').onsubmit = async e => {
+  e.preventDefault();
+  const body = JSON.stringify({ code, name: $('me').value });
+  code = '';
+  door(t.wait);
+  try {
+    await call('/api/pair', body);
+    follow();
+  } catch (status) {
+    door(status === 429 ? t.slow : t.no);
+  }
+};
+addEventListener('hashchange', () => { if (location.hash && !inside) arrive(); });
+door(t.scan);
+arrive();
+if (!code) follow();
+
+// Mouse and keys: one request at a time, moves added up meanwhile, always in order.
+const queue = [];
+let busy = false;
+async function push(command) {
+  const last = queue.at(-1);
+  if (last && last.t === command.t && (command.t === 'move' || command.t === 'scroll')) {
+    if (command.x) last.x += command.x;
+    last.y += command.y;
+  } else {
+    queue.push(command);
+  }
+  if (busy) return;
+  busy = true;
+  try {
+    while (queue.length) await call('/api/input', JSON.stringify(queue.splice(0, 64)));
+  } catch (status) {
+    // Late clicks would land anywhere.
+    queue.length = 0;
+    if (inside) show(t.lost, false);
+  }
+  busy = false;
+}
+const key = k => push({ t: 'key', k });
+const click = b => { push({ t: 'down', b }); push({ t: 'up', b }); };
+all('[data-k]', b => b.onclick = () => key(b.dataset.k));
+all('[data-hold]', b => {
+  const which = b.dataset.hold;
+  let down = false;
+  b.onpointerdown = e => {
+    b.setPointerCapture(e.pointerId);
+    down = true;
+    push({ t: 'down', b: which });
+  };
+  b.onpointerup = b.onpointercancel = () => {
+    if (down) push({ t: 'up', b: which });
+    down = false;
+  };
+  // From a keyboard or a screen reader: no pointer.
+  b.onclick = e => { if (e.detail === 0) click(which); };
+  b.oncontextmenu = e => e.preventDefault();
+});
+
+const pad = $('pad'), fingers = new Map();
+let begun = 0, most = 0, travel = 0, rest = [0, 0];
+pad.onpointerdown = e => {
+  pad.setPointerCapture(e.pointerId);
+  if (!fingers.size) { begun = e.timeStamp; most = 0; travel = 0; rest = [0, 0]; }
+  fingers.set(e.pointerId, [e.clientX, e.clientY]);
+  most = Math.max(most, fingers.size);
+};
+pad.onpointermove = e => {
+  const from = fingers.get(e.pointerId);
+  if (!from) return;
+  const x = e.clientX - from[0], y = e.clientY - from[1];
+  travel += Math.hypot(x, y);
+  // Below this, a finger that taps would shake the pointer.
+  if (travel < 6) return;
+  fingers.set(e.pointerId, [e.clientX, e.clientY]);
+  // Whole steps only: the rest waits for the next move, or slow gestures would vanish.
+  rest[0] += most > 1 ? 0 : x * 1.6;
+  rest[1] += most > 1 ? y * 3 / fingers.size : y * 1.6;
+  const [dx, dy] = rest.map(Math.trunc);
+  rest = [rest[0] - dx, rest[1] - dy];
+  if (dx || dy) push(most > 1 ? { t: 'scroll', y: dy } : { t: 'move', x: dx, y: dy });
+};
+pad.onpointerup = pad.onpointercancel = e => {
+  if (!fingers.delete(e.pointerId) || fingers.size) return;
+  if (e.type === 'pointerup' && travel < 6 && e.timeStamp - begun < 300) click(most > 1 ? 'right' : 'left');
+};
+pad.oncontextmenu = e => e.preventDefault();
+
+// The PC gets what changed in the field, so that corrections of the phone's keyboard follow.
+const typing = $('typing');
+let typed = [];
+typing.oninput = () => {
+  const now = [...typing.value];
+  let same = 0;
+  while (same < now.length && now[same] === typed[same]) same++;
+  for (let i = same; i < typed.length; i++) key('backspace');
+  for (let i = same; i < now.length; i += 500) push({ t: 'type', s: now.slice(i, i + 500).join('') });
+  typed = now;
+};
+typing.onkeydown = e => {
+  if (e.key !== 'Enter' || e.isComposing) return;
+  e.preventDefault();
+  key('enter');
+  typing.value = '';
+  typed = [];
+};
+
+// Files and text.
+let line = Promise.resolve();
+$('file').onchange = () => {
+  for (const file of $('file').files) {
+    const li = make('li', '');
+    make('b', file.name, li);
+    const note = make('span', size(file.size), li), bar = make('progress', '', li);
+    note.className = 'soft';
+    bar.max = 1;
+    bar.value = 0;
+    $('sending').prepend(li);
+    line = line.then(() => new Promise(done => {
+      const end = text => { note.textContent = text; bar.remove(); done(); };
+      if (file.size > limit) return end(t.big);
+      const x = new XMLHttpRequest();
+      x.open('POST', '/api/upload?name=' + encodeURIComponent(file.name));
+      x.upload.onprogress = e => { if (e.lengthComputable) bar.value = e.loaded / e.total; };
+      x.onload = () => {
+        if (x.status === 401) door(t.scan);
+        end(x.status === 200 ? t.sent : x.status === 507 ? t.full507 : t.failed);
+      };
+      x.onerror = () => end(t.failed);
+      x.send(file);
+    }));
+  }
+  $('file').value = '';
+};
+$('sendtext').onclick = async () => {
+  const button = $('sendtext'), text = $('text').value;
+  if (!text.trim()) return $('text').focus();
+  button.disabled = true;
+  try {
+    await call('/api/text', text);
+    $('text').value = '';
+    button.textContent = t.sent;
+  } catch {
+    button.textContent = t.failed;
+  }
+  button.disabled = false;
+  await pause(2000);
+  button.textContent = t.sendtext;
+};
+
+// The PC, asked only while this tab is on the screen.
+let asking = false;
+async function status() {
+  if (asking) return;
+  asking = true;
+  while (inside && !$('t-pc').hidden && !document.hidden) {
+    try {
+      const s = await call('/api/status');
+      const minutes = Math.floor(s.uptime / 60), hours = Math.floor(minutes / 60), days = Math.floor(hours / 24);
+      const rows = [
+        [t.cpu, s.cpu, s.cpu + ' %'],
+        [t.memory, s.memory, s.memory + ' %'],
+        [t.free, s.free, size(s.free)],
+        [t.battery, s.battery, s.battery + ' %' + (s.plugged ? ', ' + t.plugged : '')],
+        [t.uptime, s.uptime, (days ? days + ' ' + t.d + ' ' : '') + hours % 24 + ' h ' + minutes % 60 + ' min'],
+      ];
+      $('status').replaceChildren(...rows.filter(r => r[1] != null).flatMap(r => [make('dt', r[0]), make('dd', r[2])]));
+    } catch { /* `follow` tells it. */ }
+    await pause(3000);
+  }
+  asking = false;
+}
+document.addEventListener('visibilitychange', () => { if (!$('t-pc').hidden) status(); });
+all('[data-tab]', b => b.onclick = () => open(b.dataset.tab));
+
+let wanted = '';
+const power = what => call('/api/power', JSON.stringify({ do: what })).catch(() => show(t.lost, false));
+all('[data-power]', b => b.onclick = () => {
+  wanted = b.dataset.power;
+  if (wanted === 'lock') return power(wanted);
+  $('question').textContent = t['q' + wanted];
+  $('consequence').textContent = t['c' + wanted];
+  $('yes').textContent = t[wanted];
+  $('sure').returnValue = '';
+  $('sure').showModal();
+});
+$('sure').onclose = () => { if ($('sure').returnValue === 'yes') power(wanted); };
+</script>
+</body>
+</html>
