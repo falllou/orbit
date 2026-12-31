@@ -8,8 +8,11 @@ use std::time::{Duration, Instant};
 use windows::Foundation::{IAsyncOperation, TypedEventHandler};
 use windows::Media::Control::*;
 use windows::Storage::Streams::DataReader;
+use windows::Win32::Foundation::{CloseHandle, RPC_E_CALL_CANCELED};
 use windows::Win32::System::Com::CoTaskMemFree;
+use windows::Win32::System::Services::*;
 use windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
+use windows::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
 use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize};
 use windows::Win32::UI::Shell::{IShellItem, SHCreateItemFromParsingName, SIGDN_NORMALDISPLAY};
 use windows::core::{Error, HSTRING, Result};
@@ -117,6 +120,11 @@ impl Media {
                     && !std::mem::replace(&mut told, true)
                 {
                     crate::log(&format!("media: Windows does not answer: {e}"));
+                    // What a hung service ends with, after ten seconds. Once: `told` is set.
+                    if !connected && e.code() == RPC_E_CALL_CANCELED {
+                        let ended = end_service();
+                        crate::log(&format!("media: service ended: {ended:?}"));
+                    }
                 }
                 if connected {
                     told = false;
@@ -160,6 +168,54 @@ impl Media {
 }
 
 type Session = GlobalSystemMediaTransportControlsSession;
+
+/// Ends the media service of Windows, which only tells what plays: Windows starts it again when
+/// it is asked. It runs as the user, so this takes no administrator. True if it was ended.
+fn end_service() -> Result<bool> {
+    unsafe {
+        let manager = OpenSCManagerW(None, None, SC_MANAGER_ENUMERATE_SERVICE)?;
+        let list = |buffer: Option<&mut [u8]>, needed: &mut u32, count: &mut u32| {
+            EnumServicesStatusExW(
+                manager,
+                SC_ENUM_PROCESS_INFO,
+                // All types: those of a user are in none of the usual groups.
+                ENUM_SERVICE_TYPE(0x3FF),
+                SERVICE_ACTIVE,
+                buffer,
+                needed,
+                count,
+                None,
+                None,
+            )
+        };
+        let (mut needed, mut count) = (0, 0);
+        let _ = list(None, &mut needed, &mut count);
+        // Room for services started in between. `u64` for the alignment of the entries.
+        let mut room = vec![0u64; needed as usize / 8 + 512];
+        let bytes = std::slice::from_raw_parts_mut(room.as_mut_ptr().cast(), room.len() * 8);
+        let listed = list(Some(bytes), &mut needed, &mut count);
+        let _ = CloseServiceHandle(manager);
+        listed?;
+        let all: &[ENUM_SERVICE_STATUS_PROCESSW] =
+            std::slice::from_raw_parts(room.as_ptr().cast(), count as usize);
+        let pid = |s: &ENUM_SERVICE_STATUS_PROCESSW| s.ServiceStatusProcess.dwProcessId;
+        let mut ended = false;
+        for s in all {
+            let name = s.lpServiceName.to_string().unwrap_or_default();
+            // Its name ends with a number that changes with each sign-in. A process that also holds
+            // another service is left alone.
+            if name.starts_with("NPSMSvc_")
+                && pid(s) != 0
+                && all.iter().filter(|o| pid(o) == pid(s)).count() == 1
+                && let Ok(process) = OpenProcess(PROCESS_TERMINATE, false, pid(s))
+            {
+                ended |= TerminateProcess(process, 0).is_ok();
+                let _ = CloseHandle(process);
+            }
+        }
+        Ok(ended)
+    }
+}
 
 /// Follows the sessions until Windows has to be asked again from the start.
 fn run(
