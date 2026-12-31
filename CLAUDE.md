@@ -20,7 +20,7 @@
 ## Organisation
 
 - `logic.rs` : calculs purs, testés sur toute plateforme
-- `media.rs` : lecture en cours, sur son propre fil
+- `media.rs` : lecture en cours, sur son propre fil ; relance le service multimédia de Windows quand il ne répond plus ; `orbit.exe --probe-media` note 90 s quelle app l'îlot montrerait
 - `music.rs`, `render/music.rs`, `sound.rs` : apps affichées, barre de progression, visualiseur et couleur de la pochette ; leur dessin ; le niveau du son, lu 25 fois par seconde seulement tant que le visualiseur se voit et que la musique joue
 - `lyrics.rs` : paroles synchronisées (LRCLIB), sur leur propre fil, sans réseau tant que l'utilisateur ne les active pas
 - `clipboard.rs` : historique du presse-papiers, épingles et extraits, sur son propre fil, chiffré sur le disque
