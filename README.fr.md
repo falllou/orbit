@@ -35,7 +35,7 @@ Il faut Windows 11 et un processeur Intel ou AMD 64 bits. Windows 10 n'a pas ét
 2. Ouvre-le. Le programme n'est pas signé, donc Windows peut d'abord afficher un avertissement.
 3. ORBIT propose de s'installer pour ton compte, sans droits d'administrateur.
 
-ORBIT peut te prévenir quand une nouvelle version sort, et se mettre à jour en un clic : il te le demande d'abord, une seule fois. Ouvrir toi-même une version plus récente le met aussi à jour. Il se désinstalle depuis les paramètres de Windows, comme toute app. Une seule option demande un administrateur : couper le menu Démarrer ou la recherche de Windows.
+ORBIT peut te prévenir quand une nouvelle version sort, et se mettre à jour en un clic : il te le demande d'abord, une seule fois. Ouvrir toi-même une version plus récente le met aussi à jour. Il se désinstalle depuis ses réglages, page À propos, ou depuis ceux de Windows, comme toute app. Une seule option demande un administrateur : couper le menu Démarrer ou la recherche de Windows.
 
 ## Vie privée
 

@@ -1,12 +1,14 @@
 //! Makes the downloaded program an app of Windows: a fixed place, the Start menu, and the list
 //! of installed apps. Everything is the user's own: no administrator is needed.
 
+use crate::settings::{Kind, Page, Row, Section};
 use crate::startup;
 use crate::taskbar::{french, guard};
 use std::io::Result;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{CloseHandle, LPARAM, WPARAM};
 use windows::Win32::System::Com::*;
@@ -22,6 +24,7 @@ const LISTED: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninsta
 /// The app was called Ilot until 0.6.0.
 const FORMER_LISTED: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Ilot");
 const UNINSTALL: &str = "--uninstall";
+pub const ID: &str = "island.uninstall";
 const PATIENCE: Duration = Duration::from_secs(15);
 
 /// Where the app lives, as Windows advises for one without an administrator.
@@ -206,7 +209,49 @@ fn list(home: &Path, size: usize) -> Result<()> {
     Ok(())
 }
 
-/// `orbit.exe --uninstall`, which the settings of Windows call.
+pub fn section(french: bool) -> Section {
+    let say = |fr, en| if french { fr } else { en };
+    let here = installed();
+    let button = Kind::Button {
+        label: say("Désinstaller", "Uninstall").into(),
+        // The uninstaller asks by itself.
+        confirm: false,
+    };
+    let help = if here {
+        say(
+            "Retire ORBIT de ce PC et remet ce qu'il a changé dans Windows. ORBIT demande d'abord s'il faut garder tes réglages.",
+            "Removes ORBIT from this PC and puts back what it changed in Windows. ORBIT first asks whether to keep your settings.",
+        )
+    } else {
+        say(
+            "ORBIT tourne depuis un fichier, sans être installé.",
+            "ORBIT runs from a file, without being installed.",
+        )
+    };
+    let label = say("Désinstaller ORBIT", "Uninstall ORBIT");
+    let row = Row::new(ID, label, button).help(help).when(here);
+    let title = say("Zone de danger", "Danger zone");
+    Section::new(Page::About, title, vec![row]).danger()
+}
+
+/// Another process: this one is closed by it. A second click does not open it twice.
+pub fn open_uninstaller() -> Result<()> {
+    static OPEN: Mutex<Option<Child>> = Mutex::new(None);
+    let mut open = OPEN.lock().unwrap();
+    if let Some(child) = &mut *open
+        && child.try_wait()?.is_none()
+    {
+        return Ok(());
+    }
+    *open = Some(
+        Command::new(std::env::current_exe()?)
+            .arg(UNINSTALL)
+            .spawn()?,
+    );
+    Ok(())
+}
+
+/// `orbit.exe --uninstall`, which the settings of Windows and those of ORBIT call.
 pub fn command_line() -> Option<i32> {
     if std::env::args_os().nth(1)? != UNINSTALL {
         return None;
