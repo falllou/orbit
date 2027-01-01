@@ -30,6 +30,7 @@ windows-threading 0.101.0: MIT OR Apache-2.0 (https://github.com/microsoft/windo
 windows-time 0.101.0: MIT OR Apache-2.0 (https://github.com/microsoft/windows-rs)
 zeroize 1.9.2: Apache-2.0 OR MIT (https://github.com/RustCrypto/utils)
 The Rust standard library: MIT OR Apache-2.0 (https://github.com/rust-lang/rust)
+Smooth 0.7.1, its search for login codes (src/codes.rs), changed: GPL-3.0-only, see LICENSE (https://github.com/fursonek/smooth)
 Geist and Geist Mono fonts, cut down: OFL-1.1 (https://github.com/vercel/geist-font)
 Lucide icons, a part: ISC, and MIT for those from Feather (https://github.com/lucide-icons/lucide)
 

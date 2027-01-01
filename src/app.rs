@@ -8,6 +8,7 @@ use crate::agents;
 use crate::alerts::{self, Piles, Shown};
 use crate::bubble::{self, Bubble};
 use crate::clipboard::{self, Clipboard, Content, Kind, Snippet};
+use crate::codes;
 use crate::config::{self, Config};
 use crate::cover::{self, Cover};
 use crate::diagnostic;
@@ -110,6 +111,8 @@ const FLASH: Duration = Duration::from_millis(1800);
 const TOAST: Duration = Duration::from_secs(1);
 /// Longer: there is a sentence to read.
 const NOTICE: Duration = Duration::from_secs(5);
+/// A login code stays at least this long: the time to reach it.
+const CODE: Duration = Duration::from_secs(10);
 /// How long lyrics stay where the user scrolled them.
 const READING: Duration = Duration::from_secs(5);
 /// Pixels the pointer moves with the button down before a click becomes a drag.
@@ -345,6 +348,7 @@ struct Texts {
     visual: &'static str,
     cover_color: &'static str,
     copied: &'static str,
+    copy_code: &'static str,
     /// Claude, then Codex.
     connected: [&'static str; 2],
     read_done: &'static str,
@@ -458,6 +462,7 @@ fn texts() -> Texts {
             visual: "Son en images",
             cover_color: "Couleurs de la pochette",
             copied: "Copié",
+            copy_code: "Copier le code",
             connected: [
                 "Claude connecté : ouvre une nouvelle session",
                 "Codex connecté : tape /hooks dans Codex",
@@ -541,6 +546,7 @@ fn texts() -> Texts {
             visual: "Sound",
             cover_color: "Colours of the cover",
             copied: "Copied",
+            copy_code: "Copy code",
             connected: [
                 "Claude connected: open a new session",
                 "Codex connected: type /hooks in Codex",
@@ -716,6 +722,8 @@ struct App {
     /// Where the left button went down, until it becomes a click or a drag.
     down: Option<(f32, f32)>,
     flash: Option<(Flash, Instant)>,
+    /// The login code a click copies, shown by the flash that ends at this time.
+    code: Option<(String, Instant)>,
     plugged: Option<bool>,
     sensors: Vec<(Sensor, String)>,
     /// `None` in a demo: its pictures must not show what the user copied.
@@ -907,6 +915,7 @@ pub fn run() -> Result<()> {
             reading_until: now,
             down: None,
             flash: None,
+            code: None,
             plugged: None,
             sensors: vec![],
             config,
@@ -1277,7 +1286,7 @@ impl App {
                 r = logic::drop_rect(closed, self.settings.island.side);
             } else if self.stowed() {
                 (r.y, r.h) = (0.0, STRIP);
-            } else if self.covering {
+            } else if self.covering && self.code().is_none() {
                 // Also under an indicator: it passes over the title bar without taking its clicks.
                 r = self.shape(0.0, logic::HANDLE, 0.0).0;
             }
@@ -1490,7 +1499,8 @@ impl App {
             | Event::Carried
                 if self.hidden || self.cover == Cover::Line => {}
             Event::Move(x, y) => {
-                if !open && self.pending.is_none_or(|p| !p.0) {
+                // A click copies the code: the card must not open under it.
+                if !open && self.code().is_none() && self.pending.is_none_or(|p| !p.0) {
                     let mut delay = self.settings.island.delay;
                     if self.covering {
                         delay = delay.max(HANDLE_DELAY);
@@ -1550,6 +1560,12 @@ impl App {
                         }
                         None => {}
                     }
+                }
+            }
+            Event::Click(..) if let Some(code) = self.code().map(String::from) => {
+                // Without its press, this is the end of a drag.
+                if self.down.take().is_some() {
+                    self.copy_code(code);
                 }
             }
             Event::Click(..) => self.pending = Some((true, Instant::now())),
@@ -2301,6 +2317,20 @@ impl App {
                 }),
             }
         });
+    }
+
+    /// The login code in sight in the closed island.
+    fn code(&self) -> Option<&str> {
+        let (code, end) = self.code.as_ref()?;
+        // Something else may have taken its place.
+        (self.flash.as_ref()?.1 == *end).then_some(code)
+    }
+
+    fn copy_code(&mut self, code: String) {
+        self.edit_copies(clipboard::Action::CopySecret(code));
+        self.say(self.texts.copied.into());
+        self.place_input();
+        self.dirty = true;
     }
 
     /// Says something in the closed island. The open card would cover it.
@@ -3147,13 +3177,22 @@ impl App {
         self.dirty = true;
     }
 
-    /// Shows the newest arrival in the closed island.
+    /// Shows the newest arrival in the closed island, or the login code that came with it.
     fn announce(&mut self, new: &[u32]) {
         let Some((n, _)) = &self.notices else {
             return;
         };
         let state = n.state.lock().unwrap();
-        if let Some(n) = state.list.iter().find(|n| new.contains(&n.id)) {
+        let arrived = || state.list.iter().filter(|n| new.contains(&n.id));
+        if let Some((n, code)) = arrived().find_map(|n| Some((n, code_in(n)?))) {
+            let text = format!("{} {code} · {}", self.texts.copy_code, n.app);
+            let text = logic::one_line(&text);
+            let end = Instant::now() + self.settings.notice_time.max(CODE);
+            self.flash = Some((Flash { text, level: None }, end));
+            self.code = Some((code, end));
+            // A pointer already there must not open the card over it.
+            self.pending = self.pending.filter(|p| !p.0);
+        } else if let Some(n) = arrived().next() {
             let text = logic::one_line(&format!("{} : {}", n.app, n.title));
             let end = Instant::now() + self.settings.notice_time;
             self.flash = Some((Flash { text, level: None }, end));
@@ -3382,6 +3421,11 @@ impl App {
             Choice::act(1, t.open_app).icon(icons::EXTERNAL_LINK),
             Choice::act(2, t.delete_notice).icon(icons::TRASH_2),
         ];
+        let code = code_in(&notice);
+        if let Some(code) = &code {
+            let label = format!("{} {code}", t.copy_code);
+            items.insert(0, Choice::act(4, &label).icon(icons::COPY));
+        }
         if of > 1 {
             items.push(Choice::act(3, t.delete_app).icon(icons::CIRCLE_X));
         }
@@ -3393,6 +3437,7 @@ impl App {
             1 => launch(&notice.app_id),
             2 => n.remove(notice.id),
             3 => n.remove_app(&notice.app_id),
+            4 => code.into_iter().for_each(|c| self.copy_code(c)),
             _ => {}
         }
     }
@@ -3866,6 +3911,10 @@ fn item_row(i: Item) -> Row {
         holds: i.group.is_some(),
         ..Default::default()
     }
+}
+
+fn code_in(n: &notifications::Notification) -> Option<String> {
+    codes::find(&format!("{}\n{}", n.title, n.body))
 }
 
 /// The start of a copied text, which may be very long: what a card can show of it.
