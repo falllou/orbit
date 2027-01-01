@@ -1,6 +1,7 @@
 //! What the hub shows of the reminders, the agenda, the widgets, the game band, OBS and exports.
 
 use crate::agenda::{self, Agenda};
+use crate::ambience::{self, Ambience};
 use crate::band::{self, Access, Band, Corner};
 use crate::config::Problem;
 use crate::drawer::{Drawer, Site, State};
@@ -205,6 +206,7 @@ const BAND_ITEM: &str = "band.item.";
 const WALLPAPER_SCREEN: &str = "wallpaper.screen.";
 const WIDGET: &str = "widget.";
 
+type Worn = [Option<&'static Ambience>; 2];
 type Tell = Arc<dyn Fn(News) + Send + Sync>;
 
 pub struct Extras {
@@ -219,6 +221,8 @@ pub struct Extras {
     track: Option<Track>,
     /// The last one told to the widgets and the bar.
     still: Option<bool>,
+    /// What they wear, and the one that brings the wallpaper.
+    worn: Worn,
     band_settings: band::Settings,
     band: Option<Band>,
     obs_settings: obs::Settings,
@@ -281,6 +285,7 @@ impl Extras {
             exports: None,
             wallpaper_settings: wallpaper::Settings::load(),
             wallpaper: None,
+            worn: [ambience::current(), ambience::scenery()],
             style: load_style(),
             switcher: None,
             drawer: Drawer::load(french, changed_everywhere),
@@ -419,11 +424,12 @@ impl Extras {
     }
 
     fn start_wallpaper(&mut self) -> bool {
-        let settings = &self.wallpaper_settings;
+        let own = &self.wallpaper_settings;
+        let settings = ambience::scenery().map_or_else(|| own.clone(), |a| own.scenery(a));
         match &self.wallpaper {
-            Some(w) if settings.on => w.set(settings.clone()),
+            Some(w) if settings.on => w.set(settings),
             _ if settings.on => {
-                self.wallpaper = Some(Wallpaper::start(settings.clone(), self.changed()));
+                self.wallpaper = Some(Wallpaper::start(settings, self.changed()));
             }
             _ => self.wallpaper = None,
         }
@@ -482,6 +488,23 @@ impl Extras {
             if let Some(bar) = &self.taskbar {
                 bar.set_still(still);
             }
+        }
+    }
+
+    /// Another ambience, or none any more.
+    pub fn ambience_changed(&mut self) {
+        let worn = [ambience::current(), ambience::scenery()];
+        let before = std::mem::replace(&mut self.worn, worn);
+        if before[0] != worn[0] {
+            if let Some(w) = &self.widgets {
+                w.ambience_changed();
+            }
+            if let Some(bar) = &self.taskbar {
+                bar.ambience_changed();
+            }
+        }
+        if before[1] != worn[1] {
+            self.start_wallpaper();
         }
     }
 
@@ -1516,6 +1539,16 @@ pub fn describe(f: bool, shown: &Shown) -> Vec<Section> {
             ),
         )),
     ];
+    if ambience::scenery().is_some() {
+        for row in &mut wall {
+            row.off = true;
+        }
+        wall[0].help = say(
+            "L'ambiance a déjà son fond. Éteins « Fond animé de l'ambiance », dans Apparence, pour choisir le tien.",
+            "The ambience already has its own. Turn off \"Wallpaper of the ambience\", in Appearance, to choose yours.",
+        )
+        .into();
+    }
     let screens = wallpaper::displays();
     if screens.len() > 1 {
         wall.extend(screens.iter().map(|d| {

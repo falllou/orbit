@@ -9,6 +9,7 @@ use super::skin::Tint;
 use super::usage::Usage;
 use super::worker::{Answer, Worker};
 use super::*;
+use crate::ambience;
 use crate::icons;
 use crate::logic::Rect;
 use crate::media::Track;
@@ -59,6 +60,7 @@ enum Command {
     Still(bool),
     Agenda,
     Volume,
+    Ambience,
     Stop,
 }
 
@@ -112,6 +114,11 @@ impl Widgets {
 
     pub fn volume_changed(&self) {
         self.tell(Command::Volume);
+    }
+
+    /// See `crate::ambience`.
+    pub fn ambience_changed(&self) {
+        self.tell(Command::Ambience);
     }
 
     /// No animation: pictures stop moving.
@@ -381,6 +388,12 @@ impl Desk {
                         self.wake_music();
                     }
                     Command::Agenda => self.wake_kind(Kind::Agenda),
+                    Command::Ambience => {
+                        for tile in &mut self.tiles {
+                            tile.drawn = None;
+                            tile.next = Instant::now();
+                        }
+                    }
                     Command::Volume => self.wake_kind(Kind::Volume),
                     Command::Stop => {
                         self.end_edit(true);
@@ -918,8 +931,8 @@ impl Desk {
             let other = act(ANY_COLOR, icons::PIPETTE, "Autre couleur…", "Other color…");
             let colors = colors.chain([other.on(any)]).collect();
             items.push(sub(icons::PALETTE, "Couleur", "Color", colors));
-        } else if !saved.chrome {
-            // Letters of metal have no card.
+        } else if !saved.chrome && ambience::current().is_none() {
+            // Letters of metal have no card, and an ambience chooses for all.
             let tints = Tint::ALL.iter().enumerate();
             let tints = tints.map(|(n, (tint, _))| {
                 let item = Item::act(TINT + n, tint.name(fr)).on(*tint == saved.tint);

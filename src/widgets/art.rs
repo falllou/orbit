@@ -22,7 +22,10 @@ pub(super) fn at((x, y): Point) -> Vector2 {
 fn stops(c: &Canvas, stops: Stops) -> Result<ID2D1GradientStopCollection> {
     let stops: Vec<_> = stops
         .iter()
-        .map(|&(position, color)| D2D1_GRADIENT_STOP { position, color })
+        .map(|&(position, color)| D2D1_GRADIENT_STOP {
+            position,
+            color: c.tint(color),
+        })
         .collect();
     let (gamma, end) = (D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP);
     unsafe { c.target.CreateGradientStopCollection(&stops, gamma, end) }

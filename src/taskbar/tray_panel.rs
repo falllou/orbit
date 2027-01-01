@@ -1,11 +1,12 @@
 //! The panel over the arrow of the bar, with the notification icons of the programs that run.
 
 use super::layout::{self, Area, Side};
-use super::quick::{FAINT, SOFT, TEXT, accent, back, shift, style};
+use super::quick::{self, FAINT, SOFT, TEXT, accent, back, shift, style};
 use super::shell;
 use super::tray::{self, CELL, Click, Entry, Key};
 use super::tray_host::{Icon, Shared, window};
 use crate::logic::Rect;
+use crate::look::Look;
 use crate::panel::{Canvas, Input, Options, Panel, Text};
 use crate::picture;
 use crate::widgets::t;
@@ -45,6 +46,11 @@ pub struct Icons {
     fr: bool,
 }
 
+/// Most icons are drawn for a dark bar, as that of Windows often is: no pale panel under them.
+fn ground() -> Option<Look> {
+    quick::look().filter(|l| !l.pale())
+}
+
 fn whole(c: &Canvas) -> Rect {
     Rect {
         x: 0.0,
@@ -63,6 +69,7 @@ impl Icons {
     ) -> Result<Icons> {
         let panel = Panel::new(Options {
             keyboard: true,
+            look: ground(),
             ..Default::default()
         })?;
         let mut icons = Icons {
@@ -194,6 +201,7 @@ impl Icons {
         if self.tip.is_none() {
             self.tip = Some(Panel::new(Options {
                 click_through: true,
+                look: ground(),
                 ..Default::default()
             })?);
         }
