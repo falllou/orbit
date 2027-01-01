@@ -29,6 +29,7 @@ use crate::notifications::{self, Access, Notifications};
 use crate::ocr;
 use crate::panel::Canvas;
 use crate::panes::{self, Board, Cell, Center, FocusAct, Pane, PaneAct, Peek};
+use crate::paste;
 use crate::phone;
 use crate::pick_app;
 use crate::privacy::{Privacy, Sensor};
@@ -1053,7 +1054,14 @@ fn wake(view: HWND) -> impl Fn() + Copy + Send + 'static {
     }
 }
 
-fn file_name(path: &std::path::Path) -> String {
+/// A window of this program has the keyboard.
+fn in_front() -> bool {
+    let mut process = 0;
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut process)) };
+    process == std::process::id()
+}
+
+pub fn file_name(path: &std::path::Path) -> String {
     path.file_name()
         .unwrap_or(path.as_os_str())
         .to_string_lossy()
@@ -2253,6 +2261,16 @@ impl App {
             self.say(self.texts.copied.into());
             return;
         }
+        if let Act::Paste = act {
+            if let Some(c) = &self.clipboard {
+                let (tell, wake) = (self.tell.clone(), wake(self.view));
+                paste::open(c.clone(), french(), move |text| {
+                    let _ = tell.send(News::Hub(hub::News::Say(text.into())));
+                    wake();
+                });
+            }
+            return;
+        }
         if matches!(act, Act::Screenshot | Act::Snip | Act::Color) {
             // Out of the picture, for real once the screen was composed again.
             let before = self.hidden;
@@ -2317,7 +2335,8 @@ impl App {
     fn hear(&mut self, news: hub::News) {
         match news {
             // Meant for the field that waits for a shortcut.
-            hub::News::Press(_) if self.window.is_some() => {}
+            hub::News::Press(action)
+                if self.window.is_some() && (action != "paste" || in_front()) => {}
             hub::News::Press(action) => {
                 if let Some(act) = self.hub.as_ref().map(|h| h.press(action)) {
                     self.act(act, 0.0);
@@ -2866,10 +2885,8 @@ impl App {
 
     /// A profile may belong to the app that just came to the front.
     fn follow_profile(&mut self) {
-        let mut process = 0;
-        unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut process)) };
         if self.config.follows_apps()
-            && process != std::process::id()
+            && !in_front()
             && let Some((app, _)) = widgets::active_app()
             && self.config.set_front(&format!("{app}.exe"))
         {

@@ -3,7 +3,7 @@
 //! it is closed.
 
 /// The names that hold every word of `query`, by their place.
-fn matching<'a>(names: impl Iterator<Item = &'a str>, query: &str) -> Vec<usize> {
+pub fn matching<'a>(names: impl Iterator<Item = &'a str>, query: &str) -> Vec<usize> {
     let query = query.to_lowercase();
     let holds = |name: &str| {
         let name = name.to_lowercase();

@@ -13,6 +13,7 @@ ORBIT is a free island for Windows, written in Rust. It sits at the top of the s
 ## What it does
 
 - **Island:** what is playing, notifications, clipboard history, a shelf for files, quick settings, calendar and reminders, screenshots and screen recording. It hides in full screen.
+- **Win+V:** searches everything you copied, and Enter pastes it where you are writing.
 - **Coding agents:** follows Claude Code and Codex step by step. You can allow or refuse what Claude Code asks for, but Allow only appears when the whole request is on screen.
 - **Calls:** answer, mute and hang up in the call apps of the PC, such as Discord, WhatsApp or Teams.
 - **Desktop widgets:** weather, clocks, load of the PC, tasks, photos, currencies and more.
@@ -66,4 +67,4 @@ Copyright (C) 2026 The ORBIT authors
 
 ORBIT is free software under the [GNU General Public License, version 3](LICENSE). It comes without any warranty. The libraries, fonts and icons it uses keep their own licences, listed in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).
 
-ORBIT is an independent project, inspired by other island apps for the desktop and written without their code. It is not affiliated with them, nor with the companies whose apps and services it works with.
+ORBIT is an independent project, inspired by other island apps for the desktop and written without their code, except for a small part of [Smooth](https://github.com/fursonek/smooth), under the same licence and credited in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt). It is not affiliated with them, nor with the companies whose apps and services it works with.

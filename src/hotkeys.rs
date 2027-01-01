@@ -6,7 +6,7 @@ use std::fmt::{Display, Formatter};
 
 /// Name, default shortcut, then what the settings call it in French and in English.
 // Ctrl+Alt+digit is AltGr+digit: it types # and @ on French and Belgian keyboards, thus the Shift.
-pub const ACTIONS: [(&str, &str, [&str; 2]); 11] = [
+pub const ACTIONS: [(&str, &str, [&str; 2]); 12] = [
     ("mute-mic", "Ctrl+Alt+M", ["Couper le micro", "Mute mic"]),
     ("pick-color", "Ctrl+Alt+C", ["Pipette", "Colour picker"]),
     (
@@ -16,6 +16,7 @@ pub const ACTIONS: [(&str, &str, [&str; 2]); 11] = [
     ),
     ("snip", "Ctrl+Alt+X", ["Découpe d'écran", "Screen snip"]),
     ("record", "Ctrl+Alt+R", ["Filmer l'écran", "Record screen"]),
+    ("paste", WIN_V, ["Coller une copie", "Paste a copy"]),
     ("app-1", "Ctrl+Alt+Shift+1", ["Application 1", "App 1"]),
     ("app-2", "Ctrl+Alt+Shift+2", ["Application 2", "App 2"]),
     ("app-3", "Ctrl+Alt+Shift+3", ["Application 3", "App 3"]),
@@ -23,6 +24,9 @@ pub const ACTIONS: [(&str, &str, [&str; 2]); 11] = [
     ("app-5", "Ctrl+Alt+Shift+5", ["Application 5", "App 5"]),
     ("app-6", "Ctrl+Alt+Shift+6", ["Application 6", "App 6"]),
 ];
+
+/// Windows keeps it for its own history and refuses it to apps: see `Hook`.
+const WIN_V: &str = "Win+V";
 
 /// Named keys and their virtual key codes. Letters, digits and F1 to F24 are not listed.
 const KEYS: [(&str, u16); 16] = [
@@ -227,9 +231,13 @@ mod win {
     use super::*;
     use crate::panel::{Input, Waker, wait};
     use crate::store;
+    use std::cell::RefCell;
     use std::sync::mpsc::{Receiver, Sender, channel};
     use std::sync::{Arc, Mutex};
+    use windows::Win32::Foundation::*;
+    use windows::Win32::System::Threading::*;
     use windows::Win32::UI::Input::KeyboardAndMouse::*;
+    use windows::Win32::UI::WindowsAndMessaging::*;
 
     struct Change {
         action: String,
@@ -300,6 +308,95 @@ mod win {
             }
         }
         unsafe { RegisterHotKey(None, id, modifiers, s.key as u32) }.is_ok()
+            || Shortcut::parse(WIN_V) == Some(s) && hook(id)
+    }
+
+    fn unregister(id: i32) {
+        if HOOK
+            .with_borrow_mut(|h| h.take_if(|h| h.id == id))
+            .is_none()
+        {
+            // Fails when it was never ours, which is what we want.
+            let _ = unsafe { UnregisterHotKey(None, id) };
+        }
+    }
+
+    /// Takes Win+V before Windows does, while it lives. No other key is looked at, and none is kept.
+    struct Hook {
+        handle: HHOOK,
+        id: i32,
+        /// V went down for us: its release is ours too.
+        down: bool,
+    }
+
+    impl Drop for Hook {
+        fn drop(&mut self) {
+            let _ = unsafe { UnhookWindowsHookEx(self.handle) };
+        }
+    }
+
+    thread_local! {
+        static HOOK: RefCell<Option<Hook>> = const { RefCell::new(None) };
+    }
+
+    fn hook(id: i32) -> bool {
+        // Windows drops a hook that is late, and every key of the PC waits for it.
+        let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL) };
+        let handle = unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(on_key), None, 0) };
+        let down = false;
+        let new = handle.ok().map(|handle| Hook { handle, id, down });
+        let done = new.is_some();
+        HOOK.set(new);
+        done
+    }
+
+    unsafe extern "system" fn on_key(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        // SAFETY: Windows gives this structure with this code.
+        let v = code == HC_ACTION as i32
+            && unsafe { &*(lp.0 as *const KBDLLHOOKSTRUCT) }.vkCode == VK_V.0 as u32;
+        if v && on_v(matches!(wp.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN)) {
+            return LRESULT(1);
+        }
+        unsafe { CallNextHookEx(None, code, wp, lp) }
+    }
+
+    /// True when Windows must not see this V.
+    fn on_v(down: bool) -> bool {
+        let held = |keys: &[VIRTUAL_KEY]| {
+            (keys.iter()).any(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0)
+        };
+        let ours = held(&[VK_LWIN, VK_RWIN]) && !held(&[VK_CONTROL, VK_MENU, VK_SHIFT]);
+        let pressed = HOOK.with_borrow_mut(|h| {
+            let h = h.as_mut()?;
+            let before = h.down;
+            h.down = down && (before || ours);
+            (before || h.down).then_some((h.id, h.down && !before))
+        });
+        let Some((id, first)) = pressed else {
+            return false;
+        };
+        if first {
+            // A key that means nothing, or Windows takes the Windows key for pressed alone and
+            // opens its menu. Not marked as ours: the hook of the taskbar has to see it too.
+            let key = |flags| INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: VIRTUAL_KEY(0xe8),
+                        dwFlags: flags,
+                        ..Default::default()
+                    },
+                },
+            };
+            let keys = [key(KEYBD_EVENT_FLAGS(0)), key(KEYEVENTF_KEYUP)];
+            unsafe {
+                SendInput(&keys, size_of::<INPUT>() as i32);
+                // As Windows tells of the others.
+                let thread = GetCurrentThreadId();
+                let _ = PostThreadMessageW(thread, WM_HOTKEY, WPARAM(id as usize), LPARAM(0));
+            }
+        }
+        true
     }
 
     fn run(
@@ -381,8 +478,7 @@ mod win {
                 return Err(Problem::Taken);
             }
         }
-        // Fails when the old one was never ours, which is what we want.
-        let _ = unsafe { UnregisterHotKey(None, ids[i]) };
+        unregister(ids[i]);
         ids[i] = *next;
         *next += 1;
         bindings[i].shortcut = change.shortcut;
@@ -465,7 +561,7 @@ mod tests {
         let mut all = read(br#"{"snip":"Win+J","record":null,"app-1":"nonsense","x":1}"#);
         assert_eq!(all[3].shortcut, Shortcut::parse("Win+J"));
         assert_eq!(all[4].shortcut, None);
-        assert_eq!(all[5].shortcut, Shortcut::parse(ACTIONS[5].1));
+        assert_eq!(all[6].shortcut, Shortcut::parse(ACTIONS[6].1));
         assert_eq!(write(&all), r#"{"snip":"Win+J","record":null}"#);
         assert_eq!(owner(&all, 0, all[3].shortcut.unwrap()), Some("snip"));
         // One that another app has does not count as ours.
