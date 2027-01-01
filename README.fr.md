@@ -14,7 +14,7 @@ ORBIT est un îlot gratuit pour Windows, écrit en Rust. Il se tient en haut de 
 
 - **Îlot :** musique en cours, notifications, historique des copies, étagère à fichiers, réglages rapides, agenda et rappels, captures et films de l'écran. Il se cache en plein écran.
 - **Win+V :** il cherche dans tout ce que tu as copié, et Entrée le colle là où tu écris.
-- **Agents de code :** il suit Claude Code et Codex étape par étape. Tu peux autoriser ou refuser ce que demande Claude Code, mais « Autoriser » n'apparaît que si toute la demande est affichée.
+- **Agents de code :** il suit Claude Code et Codex étape par étape. Tu peux autoriser ou refuser ce que demande Claude Code, mais « Autoriser » n'apparaît que si toute la demande est affichée. Quand il propose des choix, ils deviennent des boutons et ta réponse lui est renvoyée.
 - **Appels :** répondre, couper le micro et raccrocher dans les apps d'appel du PC, comme Discord, WhatsApp ou Teams.
 - **Widgets de bureau :** météo, horloges, charge du PC, tâches, photos, devises et d'autres.
 - **Barre des tâches et menu Démarrer :** les siens, éteints tant que tu ne les allumes pas. Ceux de Windows reviennent quand ORBIT s'arrête ou plante.

@@ -3,7 +3,7 @@
 //! Off by default: nothing listens before `Local::start`. `orbit.exe --show "text"` and the like
 //! find the island through `local.json`, which holds the port and a secret, both new each time.
 
-use crate::agents::{ALLOWED, ASK_TIME, Agents, DENIED, Event};
+use crate::agents::{ALLOWED, ASK_TIME, Agents, DENIED, Event, chosen};
 use crate::json::{Json, object, parse_json};
 use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
@@ -258,12 +258,13 @@ fn receive(stream: &mut TcpStream, port: u16, token: &str) -> Result<Command, u1
     Command::read(head.path, &body).ok_or(400)
 }
 
-/// The whole answer to a call: only its status says something.
-pub fn respond(stream: &mut TcpStream, status: u16) -> io::Result<()> {
+/// The whole answer to a call. Only `Agents::pick` has more to say than its status.
+pub fn respond(stream: &mut TcpStream, status: u16, body: &str) -> io::Result<()> {
     stream.set_write_timeout(Some(MAX_TIME))?;
     write!(
         stream,
-        "HTTP/1.1 {status} \r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        "HTTP/1.1 {status} \r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
     )
 }
 
@@ -282,7 +283,7 @@ fn hold(
     };
     notify(Change::Agents);
     let Some(number) = number else {
-        let _ = respond(&mut stream, 200);
+        let _ = respond(&mut stream, 200, "");
         return;
     };
     std::thread::spawn(move || {
@@ -385,7 +386,7 @@ impl Local {
                     (Ok(command), _) => apply(command),
                     (Err(status), _) => status,
                 };
-                let _ = respond(&mut stream, status);
+                let _ = respond(&mut stream, status, "");
             }
         });
         Ok(Local {
@@ -418,8 +419,9 @@ fn secret() -> io::Result<String> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// Sends a command to the island that runs, and returns the HTTP status.
-fn send(file: &Path, command: &Command) -> io::Result<u16> {
+/// Sends a command to the island that runs, and returns the HTTP status and, for a question, what
+/// comes with it.
+fn send(file: &Path, command: &Command) -> io::Result<(u16, String)> {
     let bad = || io::Error::from(io::ErrorKind::InvalidData);
     let content = parse_json(&std::fs::read(file)?).ok_or_else(bad)?;
     let port = content.number("port").ok_or_else(bad)? as u16;
@@ -436,14 +438,23 @@ fn send(file: &Path, command: &Command) -> io::Result<u16> {
         body.len()
     );
     stream.write_all(request.as_bytes())?;
-    if matches!(command, Command::Agent(event) if event.asks()) {
+    let asks = matches!(command, Command::Agent(event) if event.asks());
+    if asks {
         stream.set_read_timeout(Some(ASK_TIME + limit))?;
     }
     let mut status = [0; 12];
     stream.read_exact(&mut status)?;
     let status = std::str::from_utf8(&status).map_err(|_| bad())?;
     let status = status.strip_prefix("HTTP/1.1 ").ok_or_else(bad)?;
-    status.parse().map_err(|_| bad())
+    let status = status.parse().map_err(|_| bad())?;
+    let mut rest = String::new();
+    if asks {
+        // Cut, it says nothing that `chosen` would take.
+        stream.set_read_timeout(Some(limit))?;
+        let _ = stream.take(MAX_HEAD as u64).read_to_string(&mut rest);
+    }
+    let body = rest.split_once("\r\n\r\n").map_or("", |r| r.1);
+    Ok((status, body.into()))
 }
 
 /// Options after the first one, each with its value. `None` for one that is not in `known`.
@@ -507,13 +518,13 @@ pub fn command_line() -> Option<i32> {
     if !["--show", "--clear", "--agent-event"].contains(&first) {
         return None;
     }
-    let code = run(&args, crate::store::path("local.json").as_deref());
+    let (code, answer) = run(&args, crate::store::path("local.json").as_deref());
     if first == "--agent-event" {
         if args.get(1).is_some_and(|agent| agent == "antigravity") {
             // It wants an answer in JSON. This one changes nothing.
             let _ = writeln!(io::stdout(), "{{}}");
         }
-        if let Some(answer) = decision(code) {
+        if let Some(answer) = answer {
             let _ = writeln!(io::stdout(), "{answer}");
         }
         return Some(0);
@@ -541,10 +552,12 @@ const ALLOW: i32 = 3;
 const DENY: i32 = 4;
 
 /// What Claude Code wants to read. Nothing when the user did not click: its own window decides.
-fn decision(code: i32) -> Option<Json> {
-    let decision = match code {
-        ALLOW => object([("behavior", "allow".into())]),
-        DENY => object([
+/// `input` replaces the one of the tool, with the answers that the user chose.
+fn decision(code: i32, input: Option<Json>) -> Option<Json> {
+    let decision = match (code, input) {
+        (ALLOW, None) => object([("behavior", "allow".into())]),
+        (ALLOW, Some(input)) => object([("behavior", "allow".into()), ("updatedInput", input)]),
+        (DENY, _) => object([
             ("behavior", "deny".into()),
             ("message", "The user refused this from ORBIT.".into()),
         ]),
@@ -557,21 +570,34 @@ fn decision(code: i32) -> Option<Json> {
     Some(object([("hookSpecificOutput", output)]))
 }
 
-fn run(args: &[String], file: Option<&Path>) -> i32 {
+/// The exit code, and what to print for Claude Code.
+fn run(args: &[String], file: Option<&Path>) -> (i32, Option<Json>) {
     let input = || {
         let mut bytes = Vec::new();
         let _ = io::stdin().take(MAX_INPUT).read_to_end(&mut bytes);
         bytes
     };
-    match (command(args, input), file) {
-        (None, _) => 2,
-        (Some(command), Some(file)) => match send(file, &command) {
-            Ok(200) => 0,
-            Ok(ALLOWED) => ALLOW,
-            Ok(DENIED) => DENY,
-            _ => 1,
-        },
-        _ => 1,
+    let (command, file) = match (command(args, input), file) {
+        (None, _) => return (2, None),
+        (Some(command), Some(file)) => (command, file),
+        _ => return (1, None),
+    };
+    let asked = match &command {
+        Command::Agent(event) => event.input.as_ref(),
+        _ => None,
+    };
+    match (send(file, &command), asked) {
+        (Ok((200, _)), _) => (0, None),
+        (Ok((ALLOWED, _)), None) => (ALLOW, decision(ALLOW, None)),
+        (Ok((ALLOWED, picks)), Some(input)) => {
+            let input = parse_json(picks.as_bytes()).and_then(|picks| chosen(input, &picks));
+            match input {
+                Some(input) => (ALLOW, decision(ALLOW, Some(input))),
+                None => (1, None),
+            }
+        }
+        (Ok((DENIED, _)), _) => (DENY, decision(DENY, None)),
+        _ => (1, None),
     }
 }
 
@@ -665,9 +691,13 @@ pub fn probe() -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agents::State;
+    use crate::agents::{Pick, State};
 
     const TOKEN: &str = "0123456789abcdef";
+
+    fn run(args: &[String], file: Option<&Path>) -> i32 {
+        super::run(args, file).0
+    }
 
     fn head(first: &str, headers: &str) -> Vec<u8> {
         format!("{first} HTTP/1.1\r\n{headers}").into_bytes()
@@ -939,10 +969,67 @@ mod tests {
         assert_eq!(hook.join().unwrap(), 1);
         assert_eq!(state(), State::Running);
 
-        let allow = decision(ALLOW).unwrap().to_string();
+        let allow = decision(ALLOW, None).unwrap().to_string();
         assert!(allow.contains(r#""behavior":"allow""#), "{allow}");
-        assert!(decision(0).is_none() && decision(1).is_none());
+        assert!(decision(0, None).is_none() && decision(1, None).is_none());
         drop(local);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+    #[test]
+    fn the_answers_chosen_go_back_to_the_hook() {
+        let folder = std::env::temp_dir().join(format!("orbit-pick-{}", std::process::id()));
+        let file = folder.join("local.json");
+        let agents = Arc::<Mutex<Agents>>::default();
+        let _local = Local::start(file.clone(), None, Some(agents.clone()), |_| {}).unwrap();
+        let input = r#"{"questions":[{"question":"Colour?","header":"C","options":[{"label":"Red","description":"r"},{"label":"Blue","description":"b"}],"multiSelect":false},{"question":"With \"é\"?","header":"T","options":[{"label":"A","description":""},{"label":"B","description":""},{"label":"C","description":""}],"multiSelect":true}],"more":1}"#;
+        let json = format!(
+            r#"{{"session_id":"s","cwd":"/a","hook_event_name":"PermissionRequest","tool_name":"AskUserQuestion","tool_input":{input}}}"#
+        );
+        let hook = std::thread::spawn(move || {
+            super::run(&args(&["--agent-event", "claude", &json]), Some(&file))
+        });
+        let number = loop {
+            if let Some(number) = agents.lock().unwrap().newest() {
+                break number;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        let mut now = Instant::now();
+        let mut pick = |pick, later| {
+            now += Duration::from_secs(later);
+            let mut agents = agents.lock().unwrap();
+            agents.pick(number, pick, now);
+            agents.question("claude", "s").map(|q| q.at)
+        };
+        // Too soon, then no such answer.
+        assert_eq!(pick(Pick::Answer(0), 0), Some(0));
+        assert_eq!(pick(Pick::Answer(2), 1), Some(0));
+        assert_eq!(pick(Pick::Answer(0), 0), Some(1));
+        assert_eq!(pick(Pick::Back, 1), Some(0));
+        assert_eq!(pick(Pick::Answer(1), 1), Some(1));
+        // The second click of a double one chooses nothing in the next question.
+        assert_eq!(pick(Pick::Answer(1), 0), Some(1));
+        assert_eq!(pick(Pick::Next, 1), Some(1), "nothing chosen");
+        for i in [2, 1, 0, 1] {
+            assert_eq!(pick(Pick::Answer(i), 0), Some(1));
+        }
+        // A yes is no answer.
+        agents
+            .lock()
+            .unwrap()
+            .answer(number, true, Instant::now() + Duration::from_secs(60));
+        assert_eq!(pick(Pick::Next, 0), None);
+        let (code, said) = hook.join().unwrap();
+        assert_eq!(code, ALLOW);
+        let wanted = input.replace(
+            r#""more":1"#,
+            r#""more":1,"answers":{"Colour?":"Blue","With \"é\"?":"A, C"}"#,
+        );
+        let wanted = format!(
+            r#"{{"hookSpecificOutput":{{"hookEventName":"PermissionRequest","decision":{{"behavior":"allow","updatedInput":{wanted}}}}}}}"#
+        );
+        assert_eq!(said, parse_json(wanted.as_bytes()));
+        assert_eq!(agents.lock().unwrap().list()[0].state, State::Running);
         std::fs::remove_dir_all(folder).unwrap();
     }
 }

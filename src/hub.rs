@@ -92,6 +92,8 @@ pub enum Act {
     Agent(String, String),
     /// To the question of this number: whether it is allowed.
     Answer(u64, bool),
+    /// To the question of this number, which has choices.
+    Pick(u64, agents::Pick),
     NewTalk(String, String),
     StopAgent(String, String),
     Reply(String, String),
@@ -1060,6 +1062,10 @@ impl Hub {
             tool: q.tool.clone(),
             lines: q.lines.clone(),
             whole: q.whole,
+            choice: q.choices.get(q.at).cloned(),
+            picked: q.picks.get(q.at).cloned().unwrap_or_default(),
+            at: q.at,
+            count: q.choices.len(),
         });
         let chip = |a: &Agent| Chip {
             text: Some(a.folder_name())
@@ -1144,6 +1150,10 @@ impl Hub {
             Act::Answer(number, allow) => {
                 let mut agents = self.agents.lock().unwrap();
                 agents.answer(number, allow, Instant::now());
+            }
+            Act::Pick(number, pick) => {
+                let mut agents = self.agents.lock().unwrap();
+                agents.pick(number, pick, Instant::now());
             }
             Act::Expand(g) => self.expanded = (self.expanded != Some(g)).then_some(g),
             Act::Mic => {
@@ -1348,8 +1358,8 @@ pub fn describe(french: bool, bindings: &[Binding]) -> Vec<Section> {
         Kind::Switch(agents::connected()),
     )
     .help(say(
-        "Claude Code et l'onglet Code de Claude Desktop. Ajoute ORBIT à leur fichier settings.json, dont une copie est gardée à côté. L'îlot montre alors ce que Claude fait, et tu peux y accepter ou refuser ce qu'il demande. Éteindre retire tout. Il faut Claude Code 2.1.335 ou plus récent.",
-        "Claude Code and the Code tab of Claude Desktop. Adds ORBIT to their settings.json file, and keeps a copy next to it. The island then shows what Claude does, and lets you allow or refuse what it asks. Turning this off removes it all. Needs Claude Code 2.1.335 or later.",
+        "Claude Code et l'onglet Code de Claude Desktop. Ajoute ORBIT à leur fichier settings.json, dont une copie est gardée à côté. L'îlot montre alors ce que Claude fait, et tu peux y accepter ou refuser ce qu'il demande, et répondre à ses questions. Éteindre retire tout. Il faut Claude Code 2.1.335 ou plus récent.",
+        "Claude Code and the Code tab of Claude Desktop. Adds ORBIT to their settings.json file, and keeps a copy next to it. The island then shows what Claude does, and lets you allow or refuse what it asks, and answer its questions. Turning this off removes it all. Needs Claude Code 2.1.335 or later.",
     ));
     let limits = Row::new(
         LIMITS,
