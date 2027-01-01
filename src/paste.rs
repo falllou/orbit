@@ -297,6 +297,7 @@ mod win {
             let mut picker = Picker {
                 panel: Panel::new(Options {
                     keyboard: true,
+                    look: quick::look(),
                     ..Default::default()
                 })?,
                 to,
