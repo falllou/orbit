@@ -13,6 +13,7 @@ ORBIT est un îlot gratuit pour Windows, écrit en Rust. Il se tient en haut de 
 ## Ce qu'il fait
 
 - **Îlot :** musique en cours, notifications, historique des copies, étagère à fichiers, réglages rapides, agenda et rappels, captures et films de l'écran. Il se cache en plein écran.
+- **Win+V :** il cherche dans tout ce que tu as copié, et Entrée le colle là où tu écris.
 - **Agents de code :** il suit Claude Code et Codex étape par étape. Tu peux autoriser ou refuser ce que demande Claude Code, mais « Autoriser » n'apparaît que si toute la demande est affichée.
 - **Appels :** répondre, couper le micro et raccrocher dans les apps d'appel du PC, comme Discord, WhatsApp ou Teams.
 - **Widgets de bureau :** météo, horloges, charge du PC, tâches, photos, devises et d'autres.
@@ -66,4 +67,4 @@ Copyright (C) 2026 Les auteurs d'ORBIT
 
 ORBIT est un logiciel libre sous [licence publique générale GNU, version 3](LICENSE). Il est fourni sans aucune garantie. Les bibliothèques, polices et icônes qu'il utilise gardent leurs propres licences, listées dans [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).
 
-ORBIT est un projet indépendant, inspiré d'autres îlots de bureau et écrit sans leur code. Il n'est lié ni à eux, ni aux entreprises dont il utilise les apps et les services.
+ORBIT est un projet indépendant, inspiré d'autres îlots de bureau et écrit sans leur code, sauf une petite partie de [Smooth](https://github.com/fursonek/smooth), sous la même licence et citée dans [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt). Il n'est lié ni à eux, ni aux entreprises dont il utilise les apps et les services.

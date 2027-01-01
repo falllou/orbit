@@ -99,6 +99,8 @@ pub enum Act {
     ClearTile(String),
     /// A text the phone sent.
     CopyText(String),
+    /// The panel that searches the copies.
+    Paste,
     Extra(Do),
 }
 
@@ -161,7 +163,7 @@ pub fn icon(act: &Act) -> &'static str {
         Act::Agent(..) => icons::BOT,
         Act::Connect(_) => icons::LINK,
         Act::ClearTile(_) => icons::TERMINAL,
-        Act::CopyText(_) => icons::CLIPBOARD,
+        Act::CopyText(_) | Act::Paste => icons::CLIPBOARD,
         Act::Extra(what) => match what {
             Do::NewReminder => icons::ALARM_CLOCK,
             Do::Done(_) => icons::BELL_RING,
@@ -1118,6 +1120,7 @@ impl Hub {
             "screenshot" => Act::Screenshot,
             "snip" => Act::Snip,
             "record" => Act::Film(false, false),
+            "paste" => Act::Paste,
             _ => (action.strip_prefix("app-"))
                 .and_then(|n| n.parse::<usize>().ok()?.checked_sub(1))
                 .map_or(Act::Nothing, Act::Open),
@@ -1256,7 +1259,7 @@ impl Hub {
             Act::Forget(agent, id) => self.agents.lock().unwrap().remove(&agent, &id),
             Act::ClearTile(id) => self.tiles.lock().unwrap().clear(&id),
             // The clipboard and the settings belong to the island.
-            Act::Connect(_) | Act::CopyText(_) => {}
+            Act::Connect(_) | Act::CopyText(_) | Act::Paste => {}
             Act::Extra(what) => return vital(|v| v.extras.act(what)).flatten(),
             act => self.control(act, percent),
         }
@@ -1400,6 +1403,10 @@ pub fn describe(french: bool, bindings: &[Binding]) -> Vec<Section> {
             "record" => say(
                 "Une fois pour commencer, une fois pour finir.",
                 "Once to start, once to end.",
+            ),
+            "paste" => say(
+                "Cherche dans ton historique. Entrée colle là où tu écris.",
+                "Searches your history. Enter pastes where you are writing.",
             ),
             _ => say(
                 "Ouvre l'app rangée à cette place dans l'onglet Outils.",

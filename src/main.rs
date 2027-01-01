@@ -59,6 +59,7 @@ mod ocr;
 #[cfg(windows)]
 mod panel;
 mod panes;
+mod paste;
 mod perf;
 mod phone;
 #[cfg(windows)]
@@ -179,6 +180,7 @@ fn main() {
         Some("--probe-sound") => return report("sound", sound::probe()),
         Some("--probe-capture") => return report("capture", capture::probe()),
         Some("--probe-hotkeys") => return hotkeys::probe(),
+        Some("--probe-paste") => return report("copies", paste::probe()),
         Some("--probe-pick-app") => return report("app list", pick_app::probe()),
         Some("--probe-launcher") => return report("launcher", launcher::probe()),
         Some("--probe-control-panel") => return report("control panel", control_panel::probe()),
