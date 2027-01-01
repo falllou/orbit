@@ -394,6 +394,7 @@ mod win {
 
     const WM_ACTION: u32 = WM_APP;
 
+    #[derive(Clone)]
     pub struct Clipboard {
         pub history: Arc<Mutex<History>>,
         tx: Sender<Action>,

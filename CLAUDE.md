@@ -4,7 +4,7 @@
 
 ## Règles
 
-- Ne jamais lire, décompiler ni copier le code, les textes, les icônes ou les images d'une autre app. Le nom ou la marque d'une app concurrente n'apparaît jamais dans l'interface.
+- Ne jamais lire, décompiler ni copier le code, les textes, les icônes ou les images d'une autre app. Seule exception : le code de Smooth (github.com/fursonek/smooth, GPL-3.0), cité en tête du fichier qui le reprend et dans `THIRD-PARTY-LICENSES.txt`. Le nom ou la marque d'une app concurrente n'apparaît jamais dans l'interface.
 - Une bibliothèque, une police ou une image ajoutée ou mise à jour va avec sa licence dans `THIRD-PARTY-LICENSES.txt`, et doit être compatible avec la GPL-3.0.
 - Code, identifiants et commentaires en anglais. Interface en français et en anglais.
 - Le plus petit changement qui règle tout le problème. Pas de dépendance pour quelques lignes.
@@ -24,6 +24,7 @@
 - `music.rs`, `render/music.rs`, `sound.rs` : apps affichées, barre de progression, visualiseur et couleur de la pochette ; leur dessin ; le niveau du son, lu 25 fois par seconde seulement tant que le visualiseur se voit et que la musique joue
 - `lyrics.rs` : paroles synchronisées (LRCLIB), sur leur propre fil, sans réseau tant que l'utilisateur ne les active pas
 - `clipboard.rs` : historique du presse-papiers, épingles et extraits, sur son propre fil, chiffré sur le disque
+- `paste.rs` : panneau de Win+V, chercher dans l'historique et coller là où on écrit ; `orbit.exe --probe-paste` l'enregistre en images dans `%TEMP%`, avec un contenu inventé, `--probe-paste show` l'essaie une minute sur le vrai historique
 - `ocr.rs` : texte d'une image copiée, lu hors ligne par Windows, seulement à la demande
 - `levels.rs`, `privacy.rs` : volume, luminosité, batterie, sortie audio et touches de verrouillage ; micro, caméra et capture en cours
 - `notifications.rs` : notifications des autres apps, sur son propre fil ; `orbit.exe --probe-notifications` note dans le journal ce que Windows autorise
