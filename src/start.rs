@@ -545,7 +545,7 @@ mod win {
     use crate::taskbar::apps::shift as move_to;
     use crate::taskbar::layout::{self, Area, Side};
     use crate::taskbar::quick::{
-        CARD, DARK, EDGE, FAINT, SOFT, TEXT, accent, back, icon, line_around, shift, style,
+        CARD, DARK, EDGE, FAINT, SOFT, TEXT, accent, back, icon, line_around, look, shift, style,
     };
     use crate::taskbar::shell;
     use crate::widgets::edit::Editor;
@@ -797,6 +797,7 @@ mod win {
             let (side, screen, scale, at) = from;
             let mut panel = Panel::new(Options {
                 keyboard: true,
+                look: look(),
                 ..Default::default()
             })?;
             // The bar and its gap, on the side where they are.

@@ -9,6 +9,7 @@
 //! A profile holds only what differs from the common settings. While one is active, changes go
 //! to it.
 
+use crate::ambience::{self, Ambience};
 use crate::home::{self, Home};
 use crate::json::{Json, object, parse_json};
 use crate::logic::{TABS, Tab};
@@ -659,6 +660,10 @@ const DELETE_PROFILE: &str = "profile.delete";
 const EXPORT: &str = "backup.export";
 const IMPORT: &str = "backup.import";
 
+/// Before the theme and the accent, which it chooses.
+pub const AMBIENCE: &str = "look.ambience";
+/// The ambience also brings its wallpaper.
+pub const SCENERY: &str = "look.ambience-wallpaper";
 pub const THEME: &str = "look.theme";
 pub const ACCENT: &str = "look.accent";
 pub const SHAPE: &str = "island.shape";
@@ -742,6 +747,8 @@ const SPEED: Range = range("look.speed", 50.0, 200.0, 10.0, 100.0);
 /// The options of the island itself, each inside its limits whatever the file says.
 #[derive(Clone, Debug)]
 pub struct Island {
+    pub ambience: Option<&'static Ambience>,
+    pub scenery: bool,
     pub theme: Theme,
     pub look: Look,
     /// Hangs from the edge of the screen, instead of floating.
@@ -783,11 +790,20 @@ impl Config {
     }
 
     pub fn island(&self) -> Island {
-        let theme = Theme::from_id(&self.text(THEME, "")).unwrap_or_default();
-        let mut look = Look::new(theme, parse_rgb(&self.text(ACCENT, "")));
+        let ambience = Ambience::from_id(&self.text(AMBIENCE, ""));
+        let (theme, accent) = match ambience {
+            Some(a) => (a.theme, Some(a.accent())),
+            None => (
+                Theme::from_id(&self.text(THEME, "")).unwrap_or_default(),
+                parse_rgb(&self.text(ACCENT, "")),
+            ),
+        };
+        let mut look = Look::new(theme, accent);
         look.corners = self.range(&CORNERS) as f32 / 100.0;
         look.speed = self.range(&SPEED) as f32 / 100.0;
         Island {
+            ambience,
+            scenery: self.bool(SCENERY, true),
             theme,
             look,
             notch: self.text(SHAPE, "") != "pill",
@@ -963,21 +979,52 @@ impl Config {
             )),
         ];
 
+        let own = i.ambience.is_none();
+        let mut ambiences = vec![("", say("Aucune", "None"))];
+        ambiences.extend(ambience::ALL.iter().map(|a| (a.id, a.name(french))));
+        let ambiences = vec![
+            choice(
+                AMBIENCE,
+                say("Ambiance", "Ambience"),
+                i.ambience.map_or("", |a| a.id),
+                &ambiences,
+            )
+            .help(say(
+                "Un seul choix habille l'îlot, la barre, les menus, les widgets et le fond animé. Avec « Aucune », tu retrouves tes propres couleurs.",
+                "One choice dresses the island, the bar, the menus, the widgets and the animated wallpaper. With \"None\", your own colours are back.",
+            )),
+            switch(
+                SCENERY,
+                say("Fond animé de l'ambiance", "Wallpaper of the ambience"),
+                i.scenery,
+            )
+            .help(say(
+                "Éteins-le pour garder ton fond. Il s'arrête sur batterie, sauf si tu l'as permis dans les réglages du fond animé.",
+                "Turn it off to keep your wallpaper. It stops on battery, unless you allowed it in the settings of the live wallpaper.",
+            ))
+            .when(!own),
+        ];
+        let accent = match i.ambience {
+            Some(a) => format!("#{:06x}", a.accent),
+            None => self.text(ACCENT, ""),
+        };
         let names = THEMES.map(|t| (t.1, say(t.2, t.3)));
         let colors = vec![
             choice(THEME, say("Thème", "Theme"), i.theme.id(), &names).help(say(
                 "Le fond de l'îlot. Les thèmes en verre laissent deviner ce qu'il y a derrière.",
                 "The ground of the island. Glass themes let you guess what is behind.",
-            )),
+            ))
+            .when(own),
             Row::new(
                 ACCENT,
                 say("Couleur d'accent", "Accent colour"),
-                Kind::Color(self.text(ACCENT, "")),
+                Kind::Color(accent),
             )
             .help(say(
                 "Pour les barres, les repères et l'onglet ouvert. Choisis une pastille ou écris une couleur comme #3b82f6. Vide : la couleur du texte.",
                 "For the bars, the marks and the open tab. Pick a dot or write a colour such as #3b82f6. Empty: the colour of the text.",
-            )),
+            ))
+            .when(own),
         ];
         let shape = vec![
             choice(
@@ -1389,6 +1436,7 @@ impl Config {
             section(Page::General, "Sauvegarde", "Backup", backup),
             section(Page::Access, "Mouvement", "Motion", motion),
             section(Page::Access, "Souris", "Pointer", pointer),
+            section(Page::Look, "Ambiance", "Ambience", ambiences),
             section(Page::Look, "Couleurs", "Colours", colors),
             section(Page::Look, "Forme", "Shape", shape),
             section(Page::Look, "Lecteur", "Player", player),
@@ -1565,6 +1613,23 @@ mod tests {
         assert_eq!((bad, c.get(ACCENT)), (Err(Problem::BadColor), None));
         let i = Config::load(Some(f)).island();
         assert_eq!((i.size, i.theme), (1.2, Theme::Sand));
+    }
+
+    #[test]
+    fn an_ambience_gives_back_what_it_hid() {
+        let f = folder("ambience");
+        let mut c = sized(&f, 120.0);
+        c.apply(&change(THEME, "sand".into())).unwrap();
+        c.apply(&change(AMBIENCE, "ocean".into())).unwrap();
+        let i = Config::load(Some(f.clone())).island();
+        assert_eq!((i.theme, i.size, i.scenery), (Theme::Ocean, 1.2, true));
+        assert!(i.look.accent.is_some());
+        for none in ["", "one of a later version"] {
+            c.apply(&change(AMBIENCE, none.into())).unwrap();
+            let i = Config::load(Some(f.clone())).island();
+            assert_eq!((i.ambience, i.theme), (None, Theme::Sand));
+            assert!(i.look.accent.is_none());
+        }
     }
 
     #[test]

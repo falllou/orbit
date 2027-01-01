@@ -5,6 +5,7 @@
 mod agenda;
 mod agents;
 mod alerts;
+mod ambience;
 #[cfg(windows)]
 mod app;
 mod band;
@@ -152,6 +153,8 @@ fn main() {
     if install::start() {
         return;
     }
+    #[cfg(windows)]
+    ambience::from_command_line();
     #[cfg(windows)]
     match std::env::args().nth(1).as_deref() {
         Some("--diagnostic") => return report("diagnostic", diagnostic::write().map(drop)),

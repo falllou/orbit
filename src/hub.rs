@@ -634,6 +634,11 @@ impl Hub {
         vital(|v| v.extras.set_still(still));
     }
 
+    /// See `crate::ambience`.
+    pub fn ambience_changed(&self) {
+        vital(|v| v.extras.ambience_changed());
+    }
+
     pub fn set_badges(&self, badges: impl FnOnce() -> Vec<(String, u32)>) {
         vital(|v| v.extras.set_badges(badges));
     }

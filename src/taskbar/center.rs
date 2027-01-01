@@ -199,7 +199,8 @@ mod win {
     use crate::panel::{Align, Canvas, Color, Input, Options, Panel, Text};
     use crate::taskbar::layout::{self, Area, GAP, Side, THICK};
     use crate::taskbar::quick::{
-        CARD, DARK, EDGE, FAINT, SOFT, TEXT, accent, back, cut, icon, line_around, shift, style,
+        CARD, DARK, EDGE, FAINT, SOFT, TEXT, accent, back, cut, icon, line_around, look, shift,
+        style,
     };
     use crate::taskbar::shell;
     use crate::taskbar::tiles::{self, Way};
@@ -368,6 +369,7 @@ mod win {
         ) -> Result<Center> {
             let panel = Panel::new(Options {
                 keyboard: true,
+                look: look(),
                 ..Default::default()
             })?;
             notifications::watch(Some(Box::new(notify)));
@@ -1020,7 +1022,10 @@ mod win {
             ("refused", some(Access::Denied, vec![]), None, 1000.0),
             ("off", None, None, 1000.0),
         ];
-        let mut panel = Panel::new(Options::default())?;
+        let mut panel = Panel::new(Options {
+            look: look(),
+            ..Default::default()
+        })?;
         let language = if fr { "fr" } else { "en" };
         for (name, notices, agenda, most) in scenes {
             let today = today();

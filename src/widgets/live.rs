@@ -8,6 +8,7 @@ use super::skin::{Skin, Tint};
 use super::usage::Usage;
 use super::worker::{Answer, Ask, Reply, Worker};
 use super::*;
+use crate::ambience;
 use crate::band::speed;
 use crate::export::size_text;
 use crate::levels;
@@ -237,7 +238,10 @@ impl Widget {
                 _,
             ) => Skin::sky(now.code, now.day),
             (Tint::Own, _, Some(tone)) => Skin::around(tone),
-            (tint, ..) => tint.skin(self.saved.kind),
+            // What shows a sky or a cover keeps its colours.
+            (tint, ..) => ambience::current()
+                .map_or(tint, |a| a.tint)
+                .skin(self.saved.kind),
         }
     }
 

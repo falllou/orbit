@@ -4,12 +4,14 @@
 use super::layout::{self, Area, Side};
 use super::shell;
 use super::tiles::{self, Act, Line, PAD, Page, Shape, Slider, Spot, Tile, W, Way};
+use crate::ambience;
 use crate::config::Config;
 use crate::controls::{Controls, Power, State, texts};
 use crate::fonts::Font;
 use crate::icons;
 use crate::levels::State as Level;
 use crate::logic::Rect;
+use crate::look::Look;
 use crate::panel::{Align, Canvas, Color, Input, Options, Panel, Text, color};
 use crate::widgets::t;
 use std::cell::{Cell, RefCell};
@@ -28,6 +30,7 @@ pub const SOFT: Color = color(0xa8a7a3, 1.0);
 pub const DARK: Color = color(0x0a0a0b, 1.0);
 
 thread_local! {
+    static LOOK: Cell<Option<Look>> = const { Cell::new(None) };
     static ACCENT: Cell<Color> = const { Cell::new(color(0xf0eee8, 1.0)) };
     /// What the last panel had: the next one opens at its size, before Windows answers.
     static BEFORE: RefCell<(Vec<Tile>, bool)> = const { RefCell::new((Vec::new(), false)) };
@@ -38,11 +41,23 @@ pub fn accent() -> Color {
     ACCENT.get()
 }
 
-/// Reads the colour again.
+/// For `Options::look`, in all that the bar and the menus draw: black without an ambience.
+pub fn look() -> Option<Look> {
+    LOOK.get()
+}
+
+/// Reads the colours again.
 // shortcut: a new colour shows once something of the bar opens; a note from the island would be
 // at once.
 pub fn read_accent() {
-    if let Some([r, g, b]) = Config::load(crate::store::path("")).island().look.accent {
+    let now = ambience::current();
+    LOOK.set(now.map(|a| Look::new(a.theme, None)));
+    let accent = match now {
+        // As it is for the black theme: `look` turns it with the rest.
+        Some(a) => Some(a.accent()),
+        None => Config::load(crate::store::path("")).island().look.accent,
+    };
+    if let Some([r, g, b]) = accent {
         ACCENT.set(Color { r, g, b, a: 1.0 });
     } else {
         ACCENT.set(color(0xf0eee8, 1.0));
@@ -139,6 +154,7 @@ impl Quick {
         Ok(Quick {
             panel: Panel::new(Options {
                 keyboard: true,
+                look: look(),
                 ..Default::default()
             })?,
             bar,
@@ -677,6 +693,7 @@ fn draw_line(c: &Canvas, r: Rect, picture: &str, text: &str, ink: Color) {
 /// `--probe-quick`: draws the panel with made-up data, each picture as `%TEMP%\orbit-quick-….bmp`.
 /// Nothing of the PC is read or changed.
 pub fn probe() -> Result<()> {
+    read_accent();
     use crate::controls::{Attempt, Audio, Network, Paired};
     use crate::levels::{Battery, Volume};
     use crate::nightlight::NightLight;
@@ -807,7 +824,10 @@ pub fn probe() -> Result<()> {
             None,
         ),
     ];
-    let mut panel = Panel::new(Options::default())?;
+    let mut panel = Panel::new(Options {
+        look: look(),
+        ..Default::default()
+    })?;
     for (language, fr) in [("fr", true), ("en", false)] {
         for (name, state, level, page, hover, focus) in &scenes {
             let mut view = View {

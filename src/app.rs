@@ -6,6 +6,7 @@
 
 use crate::agents;
 use crate::alerts::{self, Piles, Shown};
+use crate::ambience;
 use crate::bubble::{self, Bubble};
 use crate::clipboard::{self, Clipboard, Content, Kind, Snippet};
 use crate::codes;
@@ -1310,7 +1311,12 @@ impl App {
 
     fn set_theme(&mut self) {
         let still = self.look.still;
-        let chosen = self.settings.island.look;
+        let island = &self.settings.island;
+        ambience::set(island.ambience, island.scenery);
+        if let Some(h) = &self.hub {
+            h.ambience_changed();
+        }
+        let chosen = island.look;
         self.look = chosen;
         if self.software {
             self.look = Look::new(Theme::Black, chosen.accent);
@@ -3462,7 +3468,17 @@ impl App {
     /// Of the icon by the clock.
     fn menu(&mut self) -> Result<()> {
         let t = &self.texts;
+        let french = french();
+        let now = self.settings.island.ambience;
+        let own = Choice::act(9, if french { "Aucune" } else { "None" }).on(now.is_none());
+        let all = ambience::ALL.iter().enumerate().map(|(i, a)| {
+            let item = Choice::act(10 + i, a.name(french)).dot(a.accent);
+            item.on(now == Some(a))
+        });
+        let all = std::iter::once(own).chain(all).collect();
+        let ambiences = Choice::sub(if french { "Ambiance" } else { "Ambience" }, all);
         let mut items = vec![
+            ambiences.icon(icons::PALETTE),
             Choice::act(1, t.settings).icon(icons::SETTINGS),
             Choice::line(),
             Choice::act(2, t.quit).icon(icons::LOG_OUT),
@@ -3476,6 +3492,11 @@ impl App {
             }
             1 => self.open_settings(),
             2 => return unsafe { DestroyWindow(self.view) },
+            n @ 9.. => {
+                let id = ambience::ALL.get(n.wrapping_sub(10)).map_or("", |a| a.id);
+                self.keep(config::AMBIENCE, id.into());
+                self.renew(false);
+            }
             _ => {}
         }
         Ok(())

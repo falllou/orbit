@@ -71,6 +71,8 @@ pub struct Options {
     /// An opaque window with rounded corners, that can hold the window of a page. `Input::Screen`
     /// also asks to draw it again.
     pub solid: bool,
+    /// See `Canvas::look`.
+    pub look: Option<Look>,
 }
 
 /// Points are in the units of `Canvas`, from the corner of the panel.
@@ -310,6 +312,8 @@ pub struct Panel {
     size: SIZE,
     /// In the units of `Canvas`.
     asked: (f32, f32),
+    /// See `Canvas::look`.
+    pub look: Option<Look>,
     /// How much of the panel is seen, from 0 to 1. For those that are not `solid`.
     pub fade: f32,
 }
@@ -409,6 +413,7 @@ impl Panel {
                 bitmap: None,
                 size: SIZE::default(),
                 asked: (0.0, 0.0),
+                look: options.look,
                 fade: 1.0,
             })
         }
@@ -439,7 +444,7 @@ impl Panel {
             write: &self.write,
             w: self.asked.0,
             h: self.asked.1,
-            look: None,
+            look: self.look,
         }
     }
 

@@ -41,6 +41,7 @@
 - `fonts.rs`, `icons.rs`, `assets/fonts` : lettres et icônes libres, embarquées
 - `build.rs`, `assets/logo` : le logo et l'icône du programme
 - `look.rs` : thèmes et contraste des textes
+- `ambience.rs` : ambiances, un choix qui habille l'îlot, la barre, les menus, les widgets et le fond ; les choix de l'utilisateur sont gardés à côté. Un nom d'ambiance ajouté à `--probe-bar`, `--probe-menu`, `--probe-quick` ou `--probe-widgets save fr` la met sur les images
 - `rest.rs` : ce que l'îlot fermé montre au repos (heure, date, météo, batterie, processeur, événement, animal)
 - `cover.rs` : îlot caché, réduit à une bande ou entier, selon le plein écran et l'app active
 - `windows_search.rs` : le choix de couper la recherche de Windows (SearchHost), refait à chaque démarrage par les tâches de `windows_start.rs`
