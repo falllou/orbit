@@ -2,7 +2,7 @@
 
 use super::apps::{App, Window};
 use super::layout::{self, Area, Side};
-use super::quick::{CARD, FAINT, SOFT, TEXT, back, icon, style};
+use super::quick::{self, CARD, FAINT, SOFT, TEXT, back, icon, style};
 use super::shell;
 use crate::icons;
 use crate::logic::Rect;
@@ -144,7 +144,10 @@ impl Preview {
         (side, screen, scale): (Side, Area, f32),
         at: i32,
     ) -> Result<Preview> {
-        let mut panel = Panel::new(Options::default())?;
+        let mut panel = Panel::new(Options {
+            look: quick::look(),
+            ..Default::default()
+        })?;
         let windows: Vec<Window> = app.windows.iter().take(MOST).cloned().collect();
         let mut cards = Vec::new();
         let (w, h);

@@ -40,10 +40,14 @@ pub enum Theme {
     Cherry,
     Peach,
     Candy,
+    Nebula,
+    Ocean,
+    Forest,
+    Ember,
 }
 
 /// Identifier in the settings, then name in French and in English.
-pub const THEMES: [(Theme, &str, &str, &str); 14] = [
+pub const THEMES: [(Theme, &str, &str, &str); 18] = [
     (Theme::Glass, "glass", "Verre", "Glass"),
     (Theme::Black, "black", "Noir", "Black"),
     (Theme::Graphite, "graphite", "Graphite", "Graphite"),
@@ -63,6 +67,10 @@ pub const THEMES: [(Theme, &str, &str, &str); 14] = [
     ),
     (Theme::Peach, "peach", "Pêche", "Peach"),
     (Theme::Candy, "candy", "Verre bonbon", "Candy glass"),
+    (Theme::Nebula, "nebula", "Nébuleuse", "Nebula"),
+    (Theme::Ocean, "ocean", "Océan", "Ocean"),
+    (Theme::Forest, "forest", "Forêt", "Forest"),
+    (Theme::Ember, "ember", "Braise", "Ember"),
 ];
 
 impl Theme {
@@ -180,6 +188,10 @@ impl Look {
             Theme::Christmas => (Fill::Christmas, rgb(0x0d3a2b), rgb(0x4a1020), SNOW, 0.08),
             Theme::Cherry => (Fill::Plain, rgb(0xffcfe0), rgb(0xf79fc0), 0.0, -0.1),
             Theme::Peach => (Fill::Plain, rgb(0xffdfc6), rgb(0xffbc96), 0.0, -0.1),
+            Theme::Nebula => (Fill::Plain, rgb(0x1b1740), rgb(0x0f0c26), 0.0, 0.1),
+            Theme::Ocean => (Fill::Plain, rgb(0x0c2c44), rgb(0x071b2c), 0.0, 0.1),
+            Theme::Forest => (Fill::Plain, rgb(0x113324), rgb(0x091d14), 0.0, 0.1),
+            Theme::Ember => (Fill::Plain, rgb(0x371b12), rgb(0x1e0e0a), 0.0, 0.1),
             // Light enough to keep dark text readable over a black window.
             Theme::Candy => (Fill::Glass, CANDY, CANDY, 0.72, 0.0),
         };
@@ -313,6 +325,11 @@ impl Look {
         } else {
             WHITE
         }
+    }
+
+    /// Its texts are dark.
+    pub fn pale(&self) -> bool {
+        self.ink == INK
     }
 
     /// Time between two pictures while the island is open, `None` when nothing moves by itself.

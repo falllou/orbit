@@ -17,7 +17,7 @@ ORBIT est un îlot gratuit pour Windows, écrit en Rust. Il se tient en haut de 
 - **Appels :** répondre, couper le micro et raccrocher dans les apps d'appel du PC, comme Discord, WhatsApp ou Teams.
 - **Widgets de bureau :** météo, horloges, charge du PC, tâches, photos, devises et d'autres.
 - **Barre des tâches et menu Démarrer :** les siens, éteints tant que tu ne les allumes pas. Ceux de Windows reviennent quand ORBIT s'arrête ou plante.
-- **Et aussi :** Alt+Tab avec les fenêtres en direct, fonds animés, une page pour échanger des fichiers avec ton téléphone, et 14 thèmes.
+- **Et aussi :** Alt+Tab avec les fenêtres en direct, fonds animés, une page pour échanger des fichiers avec ton téléphone, 18 thèmes, et des ambiances qui changent tout le style d'un clic.
 
 L'interface est en français et en anglais, selon la langue de Windows.
 

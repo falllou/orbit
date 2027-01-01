@@ -17,7 +17,7 @@ ORBIT is a free island for Windows, written in Rust. It sits at the top of the s
 - **Calls:** answer, mute and hang up in the call apps of the PC, such as Discord, WhatsApp or Teams.
 - **Desktop widgets:** weather, clocks, load of the PC, tasks, photos, currencies and more.
 - **Taskbar and Start menu:** its own, off until you turn them on. The ones of Windows come back when ORBIT stops or crashes.
-- **Also:** Alt+Tab with live windows, animated wallpapers, a page to send files to and from your phone, and 14 themes.
+- **Also:** Alt+Tab with live windows, animated wallpapers, a page to send files to and from your phone, 18 themes, and ambiences that change the whole look in one click.
 
 The interface is in French and in English, after the language of Windows.
 
