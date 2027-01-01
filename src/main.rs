@@ -16,6 +16,7 @@ mod capture;
 mod chat;
 mod claude_app;
 mod clipboard;
+mod codes;
 mod config;
 mod control_panel;
 mod controls;

@@ -27,6 +27,7 @@
 - `ocr.rs` : texte d'une image copiée, lu hors ligne par Windows, seulement à la demande
 - `levels.rs`, `privacy.rs` : volume, luminosité, batterie, sortie audio et touches de verrouillage ; micro, caméra et capture en cours
 - `notifications.rs` : notifications des autres apps, sur son propre fil ; `orbit.exe --probe-notifications` note dans le journal ce que Windows autorise
+- `codes.rs` : le code de connexion d'une notification, repris de Smooth ; sa copie n'entre dans aucun historique
 - `alerts.rs` : piles de l'onglet Alertes, message déplié, heure affichée
 - `thumbs.rs` : aperçus des images copiées, des fichiers et icônes d'apps, sur leur propre fil, 3,6 Mo au plus
 - `bubble.rs` : cache la bulle de volume de Windows pendant que l'îlot montre le volume ; éteint par défaut, limites en tête de fichier

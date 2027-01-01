@@ -1228,8 +1228,8 @@ impl Config {
                 notices_on,
             )
             .help(say(
-                "Celles de tes apps passent dans l'îlot et restent dans l'onglet Alertes. Windows te demandera ton accord.",
-                "Those of your apps pass in the island and stay in the Alerts tab. Windows will ask you to agree.",
+                "Celles de tes apps passent dans l'îlot et restent dans l'onglet Alertes. Un code de connexion se copie d'un clic. Windows te demandera ton accord.",
+                "Those of your apps pass in the island and stay in the Alerts tab. A click copies a login code. Windows will ask you to agree.",
             )),
             slider(
                 &NOTICE_SECONDS,
