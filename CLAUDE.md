@@ -51,7 +51,7 @@
 - `install.rs` : installation, mise à jour et désinstallation ; avec un argument quelconque (`--portable`), l'exe tourne sur place
 - `app.rs` : fenêtres, souris, boucle principale
 - `call_apps.rs` : appels des apps du PC (Discord, WhatsApp, Teams…) : sonnerie, micro, son, raccrocher, par les vrais boutons de l'app (UI Automation) ; `orbit.exe --probe-call-apps`, à lancer pendant un appel, note les boutons reconnus sans rien presser ; `--probe-call-apps ring`, à lancer avant que ça sonne, note 20 minutes ce que montrent les apps, sans aucun nom
-- `agents.rs` : agents de code, par leurs hooks : branchement de Claude Code et de Codex, étapes, questions de Claude Code. Un clic n'autorise que ce qui est montré en entier
+- `agents.rs` : agents de code, par leurs hooks : branchement de Claude Code et de Codex, étapes, questions de Claude Code. Un clic n'autorise que ce qui est montré en entier. Ses questions à choix (`AskUserQuestion`) passent par le hook `PermissionRequest`, qui laisse sa fenêtre répondre aussi
 - `claude_app.rs` : sessions cloud de Claude, lues dans la barre latérale de Claude Desktop (UI Automation, toutes les 5 s tant qu'il a une fenêtre) ; `orbit.exe --probe-claude-app` note ce qui est lu, sans les noms
 - `face.rs` : les yeux de l'onglet des agents, calcul pur selon l'humeur et le temps ; dessinés dans `panes.rs`, seulement quand ils bougent
 - `panes.rs` : onglets dessinés de l'îlot (accueil, sites, téléphone, appels, agents), en données simples ; la mesure du PC ne tourne que pendant qu'un carré de l'accueil la montre

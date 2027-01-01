@@ -13,7 +13,7 @@ ORBIT is a free island for Windows, written in Rust. It sits at the top of the s
 ## What it does
 
 - **Island:** what is playing, notifications, clipboard history, a shelf for files, quick settings, calendar and reminders, screenshots and screen recording. It hides in full screen.
-- **Coding agents:** follows Claude Code and Codex step by step. You can allow or refuse what Claude Code asks for, but Allow only appears when the whole request is on screen.
+- **Coding agents:** follows Claude Code and Codex step by step. You can allow or refuse what Claude Code asks for, but Allow only appears when the whole request is on screen. When it offers choices, they become buttons and your answer goes back to it.
 - **Calls:** answer, mute and hang up in the call apps of the PC, such as Discord, WhatsApp or Teams.
 - **Desktop widgets:** weather, clocks, load of the PC, tasks, photos, currencies and more.
 - **Taskbar and Start menu:** its own, off until you turn them on. The ones of Windows come back when ORBIT stops or crashes.
