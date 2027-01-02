@@ -544,6 +544,25 @@ pub fn probe() -> Result<()> {
     (track.duration, track.reported, track.playing) = (200.0, 83.0, true);
     track.cover = Arc::new(crate::picture::screen_png(64, 64, &cover)?);
     track.cover_id = 1;
+    for (name, text) in [
+        (
+            "question",
+            "Question de Claude : Quelle couleur préfères-tu ?",
+        ),
+        (
+            "cloud",
+            "Claude : Attend une réponse · Préparer les vacances d'été",
+        ),
+    ] {
+        let (tab, look) = (Tab::Music, Look::new(Theme::Black, None));
+        let text = text.to_string();
+        let flash = Flash { text, level: None };
+        let mut scene = scene(&track, look, tab, blank(Grid::new(tab, false, false)), 0.0);
+        let closed = logic::closed_size(false, Some(&flash.text));
+        (scene.rect, scene.radius) = logic::island(0.0, closed, 0.0, true, 0, 8.0);
+        scene.flash = Some(&flash);
+        save(&scene, format!("flash-{name}"))?;
+    }
     // Also on a pale theme: the colours are made for the black one.
     for (theme, end) in [(Theme::Black, ""), (Theme::Sand, "-sand")] {
         for (name, tab, card) in cards() {

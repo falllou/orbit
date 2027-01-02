@@ -6,7 +6,8 @@
 //!
 //! Claude Code also asks here before it runs a tool. Only a click on what the island shows whole
 //! allows it: anything else, such as an island that closes, decides nothing and leaves the
-//! question to the window of the agent.
+//! question to the window of the agent. When it asks the user to choose, the answers are buttons: a
+//! choice allows nothing by itself.
 
 use crate::json::{Json, object, parse_json};
 use crate::net::encode;
@@ -41,6 +42,18 @@ pub const LINES: usize = 12;
 /// One more character than fits, which tells that something is missing.
 const MAX_ASK: usize = COLUMNS * LINES + 1;
 const MAX_ASKS: usize = 8;
+/// The tool with which Claude Code lets the user choose between answers.
+const CHOICES: &str = "AskUserQuestion";
+/// Of its input, in bytes: what the local address takes, less the rest of the event.
+const MAX_CHOICES: usize = 12 << 10;
+/// Height of a line of a question, and of what an answer means.
+pub const ASK_H: f32 = 18.0;
+pub const HINT_H: f32 = 15.0;
+/// Around the texts of an answer, and after it.
+pub const PAD: f32 = 5.0;
+pub const GAP: f32 = 5.0;
+/// What a question and its answers may take in the island, under the name of the project.
+const ROOM: f32 = 284.0;
 /// How long a question waits for a click. Claude Code gives the hook a little more.
 pub const ASK_TIME: Duration = Duration::from_secs(290);
 /// A click so soon after the questions changed was meant for what was there before.
@@ -200,6 +213,7 @@ impl Step {
             "Grep" | "Glob" => ("Cherche", "Searches"),
             "WebFetch" | "WebSearch" => ("Sur le web", "On the web"),
             "Agent" | "Task" => ("Délègue", "Delegates"),
+            CHOICES => ("Pose une question", "Asks"),
             // Those of a connector are called mcp__server__tool.
             other => return other.rsplit("__").next().unwrap_or(other),
         };
@@ -238,6 +252,183 @@ fn fold(text: &str) -> (Vec<String>, bool) {
     (lines, whole)
 }
 
+/// The widest a letter can be in Geist, for a size of 1. Others come from a font of Windows.
+fn width(c: char) -> f32 {
+    match c {
+        ' ' => 0.25,
+        'i' | 'j' | 'l' | 't' | 'f' | 'r' | 'I' | '.' | ',' | ':' | ';' | '\'' | '!' | '|'
+        | '(' | ')' | '-' | '’' | '“' | '”' => 0.44,
+        'm' | 'w' | 'M' | 'W' | '@' | '%' | '—' | 'œ' | 'Œ' | 'æ' | 'Æ' => 1.11,
+        'a' | 'c' | 's' | 'y' | 'z' | 'à'..='å' | 'ç' => 0.58,
+        '0' => 0.69,
+        'a'..='z' | '1'..='9' | 'ß'..='ÿ' => 0.66,
+        ' '..='~' | '¡'..='ſ' | '…' | '€' | '→' => 0.83,
+        _ => 1.4,
+    }
+}
+
+/// Cuts a text between its words in lines no wider than `room`, for letters of this size.
+fn wrap(text: &str, size: f32, room: f32) -> Vec<String> {
+    let wide = |s: &str| s.chars().map(width).sum::<f32>() * size;
+    let mut lines = vec![String::new()];
+    for word in text.split(' ') {
+        let line = &lines[lines.len() - 1];
+        if !line.is_empty() {
+            if wide(line) + wide(" ") + wide(word) <= room {
+                *lines.last_mut().unwrap() += " ";
+            } else {
+                lines.push(String::new());
+            }
+        }
+        for c in word.chars() {
+            // A word alone can be too long, such as a path.
+            if wide(&lines[lines.len() - 1]) + width(c) * size > room {
+                lines.push(String::new());
+            }
+            lines.last_mut().unwrap().push(c);
+        }
+    }
+    lines
+}
+
+/// One of the questions of `CHOICES`, as the island shows it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Choice {
+    pub lines: Vec<String>,
+    pub answers: Vec<Answer>,
+    /// More than one answer can be chosen.
+    pub many: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Answer {
+    pub label: Vec<String>,
+    /// What it means. Cut, with a sign that tells it, when there is no room for all of it.
+    pub hint: Vec<String>,
+}
+
+impl Answer {
+    pub fn height(&self) -> f32 {
+        2.0 * PAD + self.label.len() as f32 * ASK_H + self.hint.len() as f32 * HINT_H
+    }
+}
+
+impl Choice {
+    /// Every question of this input. `None` when the island cannot show one of them, or all that
+    /// it needs to be understood: only the window of the agent can answer then.
+    pub fn read(input: &Json) -> Option<Vec<Choice>> {
+        let questions = input.list("questions");
+        let texts = |list: &[Json], key| -> Option<Vec<String>> {
+            let all = list.iter().map(|one| one.str(key).map(String::from));
+            let all: Vec<_> = all.collect::<Option<_>>()?;
+            // The answer is told by its text: twice the same one would say nothing.
+            let twice = (1..all.len()).any(|i| all[..i].contains(&all[i]));
+            (!twice).then_some(all)
+        };
+        texts(questions, "question")?;
+        let one = |q: &Json| {
+            texts(q.list("options"), "label")?;
+            Choice::one(q)
+        };
+        let all: Vec<_> = questions.iter().map(one).collect::<Option<_>>()?;
+        (1..=4).contains(&all.len()).then_some(all)
+    }
+
+    fn one(question: &Json) -> Option<Choice> {
+        // A preview, for one, is not shown here.
+        let only = |json: &Json, known: &[&str]| match json {
+            Json::Object(fields) => fields.iter().all(|(key, _)| known.contains(&&key[..])),
+            _ => false,
+        };
+        // Whole, and with nothing that hides or changes what the user reads.
+        let whole = |text: &str| {
+            let shown = clean(text, MAX_ASK);
+            let same = shown.split(' ').eq(text.split_whitespace());
+            (same && !shown.is_empty()).then_some(shown)
+        };
+        let options = question.list("options");
+        if !only(question, &["question", "header", "options", "multiSelect"])
+            || !(2..=6).contains(&options.len())
+        {
+            return None;
+        }
+        let many = question.bool("multiSelect") == Some(true);
+        // Beside its box to tick.
+        let room = if many { 384.0 } else { 408.0 };
+        let answer = |option: &Json| {
+            if !only(option, &["label", "description"]) {
+                return None;
+            }
+            let hint = clean(option.str("description").unwrap_or_default(), MAX_ASK);
+            Some(Answer {
+                label: wrap(&whole(option.str("label")?)?, 13.0, room),
+                hint: match &hint[..] {
+                    "" => vec![],
+                    hint => wrap(hint, 11.5, room),
+                },
+            })
+        };
+        let mut choice = Choice {
+            lines: wrap(&whole(question.str("question")?)?, 13.5, 430.0),
+            answers: options.iter().map(answer).collect::<Option<_>>()?,
+            many,
+        };
+        // The longest meanings give way first.
+        while choice.height() > ROOM {
+            let longest = choice.answers.iter_mut().max_by_key(|a| a.hint.len())?;
+            if longest.hint.len() < 2 {
+                return None;
+            }
+            longest.hint.pop();
+            let last = longest.hint.last_mut()?;
+            if !last.ends_with('…') {
+                // In the place of the last letter, so that it fits.
+                last.pop();
+                last.push('…');
+            }
+        }
+        Some(choice)
+    }
+
+    /// Of the question and of its answers.
+    pub fn height(&self) -> f32 {
+        let answers = self.answers.iter().map(|a| a.height() + GAP);
+        self.lines.len() as f32 * ASK_H + GAP + answers.sum::<f32>()
+    }
+}
+
+/// The input of `CHOICES` with what the user chose, as Claude Code wants it: the numbers of the
+/// answers to each question, in `picks`.
+pub fn chosen(input: &Json, picks: &Json) -> Option<Json> {
+    let (Json::Object(fields), Json::Array(picks)) = (input, picks) else {
+        return None;
+    };
+    let questions = input.list("questions");
+    if questions.is_empty() || picks.len() != questions.len() {
+        return None;
+    }
+    let mut answers = vec![];
+    for (question, picks) in questions.iter().zip(picks) {
+        let Json::Array(picks) = picks else {
+            return None;
+        };
+        let label = |pick: &Json| match pick {
+            Json::Number(i) => question.list("options").get(*i as usize)?.str("label"),
+            _ => None,
+        };
+        let labels: Vec<_> = picks.iter().map(label).collect::<Option<_>>()?;
+        if labels.is_empty() {
+            return None;
+        }
+        let text = question.str("question")?;
+        answers.push((text.to_string(), labels.join(", ")[..].into()));
+    }
+    let mut fields = fields.clone();
+    fields.retain(|(key, _)| key != "answers");
+    fields.push(("answers".into(), Json::Object(answers)));
+    Some(Json::Object(fields))
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Event {
     agent: String,
@@ -247,6 +438,8 @@ pub struct Event {
     message: String,
     /// Of `Kind::Step` and `Kind::Ask`, and only of them.
     step: Option<Step>,
+    /// What `CHOICES` was given, when the island can show it.
+    pub input: Option<Json>,
 }
 
 impl Event {
@@ -261,6 +454,7 @@ impl Event {
             kind,
             message: clean(message, MAX_MESSAGE),
             step: None,
+            input: None,
         })
     }
 
@@ -306,11 +500,17 @@ impl Event {
         }
         let tool = text("tool_name");
         let input = json.get("tool_input").unwrap_or(&Json::Null);
+        if (text("hook_event_name"), agent, tool) == ("PermissionRequest", "claude", CHOICES)
+            && input.to_string().len() <= MAX_CHOICES
+            && let Some(event) = Event::choices(agent, text("session_id"), text("cwd"), input)
+        {
+            return Some(event);
+        }
         let step = match text("hook_event_name") {
             "PreToolUse" => Some((Kind::Step, Step::new(tool, input))),
             // These two want more than a yes. Only Claude Code reads the answer we give.
             "PermissionRequest"
-                if agent == "claude" && !["AskUserQuestion", "ExitPlanMode"].contains(&tool) =>
+                if agent == "claude" && ![CHOICES, "ExitPlanMode"].contains(&tool) =>
             {
                 Some((Kind::Ask, Step::asked(tool, input)))
             }
@@ -347,6 +547,24 @@ impl Event {
         Event::new(agent, id, folder, Kind::State(state), message)
     }
 
+    /// The user has to choose between answers.
+    fn choices(agent: &str, id: &str, folder: &str, input: &Json) -> Option<Event> {
+        Choice::read(input)?;
+        let first = input.list("questions").first()?.str("question")?;
+        let step = Some(Step {
+            tool: CHOICES.into(),
+            text: clean(first, MAX_MESSAGE),
+            ..Default::default()
+        });
+        let event = Event::new(agent, id, folder, Kind::Ask, "")?;
+        let input = Some(input.clone());
+        Some(Event {
+            step,
+            input,
+            ..event
+        })
+    }
+
     pub fn to_json(&self) -> Json {
         let kind = KINDS.iter().find(|(_, k)| *k == self.kind);
         let step = self.step.as_ref().map_or(Json::Null, |s| {
@@ -359,6 +577,7 @@ impl Event {
         });
         object([
             ("step", step),
+            ("input", self.input.clone().unwrap_or(Json::Null)),
             ("agent", self.agent[..].into()),
             ("id", self.id[..].into()),
             ("folder", self.folder[..].into()),
@@ -375,6 +594,10 @@ impl Event {
             "ask" => Kind::Ask,
             _ => return Event::from_state(agent, state, id, folder, message),
         };
+        if let Some(input @ Json::Object(_)) = json.get("input") {
+            let (id, folder) = (id.unwrap_or_default(), folder.unwrap_or_default());
+            return Event::choices(agent, id, folder, input);
+        }
         let step = json.get("step")?;
         let text = |key| step.str(key).unwrap_or_default();
         let line = |key| clean(text(key), MAX_STEP);
@@ -532,6 +755,12 @@ pub struct Question {
     pub lines: Vec<String>,
     /// These lines are all of it. Otherwise, it can only be refused from here.
     pub whole: bool,
+    /// What the user has to choose instead: nothing is then allowed nor refused.
+    pub choices: Vec<Choice>,
+    /// The answers chosen so far, for each of them.
+    pub picks: Vec<Vec<usize>>,
+    /// The one that is shown.
+    pub at: usize,
     /// Its hook waits at the other end.
     hook: TcpStream,
 }
@@ -541,6 +770,15 @@ impl Drop for Question {
     fn drop(&mut self) {
         let _ = self.hook.shutdown(Shutdown::Both);
     }
+}
+
+/// A click on one of the `choices` of a question.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Pick {
+    Answer(usize),
+    /// The answers are chosen, when there can be many.
+    Next,
+    Back,
 }
 
 #[derive(Default)]
@@ -585,6 +823,37 @@ impl Agents {
         all.find(|q| q.agent == agent && q.id == id)
     }
 
+    /// What the closed island says of this one. It may cut the end: what matters comes first.
+    pub fn news(&self, a: &Agent, french: bool) -> String {
+        let label = a.state.label(french);
+        if a.agent == CLOUD {
+            return format!("Claude : {label} · {}", a.folder_name());
+        }
+        let asked = self.question(&a.agent, &a.id).map(|q| &q.tool);
+        let text = match asked.filter(|tool| tool.tool == CHOICES) {
+            Some(tool) => &tool.text,
+            // One that only its window can show: the event had no more than the name of the tool.
+            None if a.state == State::Waiting && a.message == CHOICES => a.folder_name(),
+            None => return format!("{} : {label}", a.name()),
+        };
+        let asks = if french {
+            "Question de Claude"
+        } else {
+            "Claude asks"
+        };
+        format!("{asks} : {text}")
+    }
+
+    /// The same, for a session of Claude that began to wait for the user a moment ago.
+    pub fn claude_asks(&self, french: bool) -> Option<String> {
+        let waits = |a: &&Agent| {
+            [CLOUD, "claude"].contains(&&*a.agent)
+                && a.state == State::Waiting
+                && a.since.elapsed() < Duration::from_secs(10)
+        };
+        Some(self.news(self.list.iter().find(waits)?, french))
+    }
+
     /// Number of the newest one.
     pub fn newest(&self) -> Option<u64> {
         self.questions.last().map(|q| q.number)
@@ -609,6 +878,8 @@ impl Agents {
     /// its number, or `None` when the hook must not wait.
     pub fn ask(&mut self, event: Event, hook: TcpStream, now: Instant) -> Option<u64> {
         let (agent, id, tool) = (event.agent.clone(), event.id.clone(), event.step.clone()?);
+        let choices = event.input.as_ref().and_then(Choice::read);
+        let choices = choices.unwrap_or_default();
         self.apply(event, now);
         if self.questions.len() >= MAX_ASKS {
             return None;
@@ -620,7 +891,10 @@ impl Agents {
             number: self.last,
             agent,
             id,
-            whole: whole && !tool.text.trim().is_empty(),
+            whole: whole && !tool.text.trim().is_empty() && choices.is_empty(),
+            picks: vec![vec![]; choices.len()],
+            choices,
+            at: 0,
             tool,
             lines,
             hook,
@@ -638,7 +912,49 @@ impl Agents {
             return;
         }
         let status = if allow { ALLOWED } else { DENIED };
-        let _ = crate::scripts::respond(&mut self.questions[i].hook, status);
+        let _ = crate::scripts::respond(&mut self.questions[i].hook, status, "");
+        self.close(number, true, now);
+    }
+
+    /// The same for a question with `choices`. The last one sends the answers.
+    pub fn pick(&mut self, number: u64, pick: Pick, now: Instant) {
+        let soon = self.changed.is_some_and(|t| now < t + TOO_SOON);
+        let Some(q) = self.questions.iter_mut().find(|q| q.number == number) else {
+            return;
+        };
+        let Some(choice) = q.choices.get(q.at).filter(|_| !soon) else {
+            return;
+        };
+        let picks = &mut q.picks[q.at];
+        match pick {
+            Pick::Answer(i) if i >= choice.answers.len() => return,
+            Pick::Answer(i) if choice.many => {
+                match picks.iter().position(|p| *p == i) {
+                    Some(at) => drop(picks.remove(at)),
+                    None => picks.push(i),
+                }
+                picks.sort();
+                return;
+            }
+            Pick::Answer(i) => *picks = vec![i],
+            Pick::Next if picks.is_empty() => return,
+            Pick::Next => {}
+            Pick::Back => {
+                q.at = q.at.saturating_sub(1);
+                self.changed = Some(now);
+                return;
+            }
+        }
+        self.changed = Some(now);
+        if q.at + 1 < q.choices.len() {
+            q.at += 1;
+            return;
+        }
+        let numbers = |picks: &Vec<usize>| {
+            Json::Array(picks.iter().map(|i| Json::Number(*i as f64)).collect())
+        };
+        let body = Json::Array(q.picks.iter().map(numbers).collect()).to_string();
+        let _ = crate::scripts::respond(&mut q.hook, ALLOWED, &body);
         self.close(number, true, now);
     }
 
@@ -1665,6 +1981,56 @@ mod tests {
     }
 
     #[test]
+    fn choices_are_shown_or_left_to_the_window() {
+        let read = |question: &str, options: &str| {
+            let text =
+                format!(r#"{{"questions":[{{"question":"{question}","options":[{options}]}}]}}"#);
+            let rest = format!(r#","tool_name":"AskUserQuestion","tool_input":{text}"#);
+            let event = claude("PermissionRequest", &rest);
+            assert_eq!(Event::from_json(&event.to_json()), Some(event.clone()));
+            let choices = Choice::read(&parse_json(text.as_bytes()).unwrap());
+            assert_eq!(event.asks(), choices.is_some());
+            choices.map(|mut all| all.remove(0))
+        };
+        let two = r#"{"label":"A","description":"a"},{"label":"B"}"#;
+        let plain = read("Which\\none? 👍", two).unwrap();
+        assert_eq!(plain.lines, ["Which one? 👍"]);
+        assert_eq!((plain.answers[1].hint.len(), plain.many), (0, false));
+        let long = "word ".repeat(100);
+        let four = [1, 2, 3, 4].map(|i| format!(r#"{{"label":"{i}","description":"{long}"}}"#));
+        let tall = read("Which?", &four.join(",")).unwrap();
+        assert!(tall.height() <= ROOM);
+        assert!(
+            tall.answers
+                .iter()
+                .all(|a| a.hint.last().unwrap().ends_with('…'))
+        );
+        for (question, options) in [
+            ("", two),
+            ("a\u{202e}b", two),
+            (&long.repeat(2), two),
+            ("?", r#"{"label":"A"}"#),
+            ("?", r#"{"label":"A"},{"label":"A"}"#),
+            ("?", r#"{"label":"A"},{"label":""}"#),
+            ("?", r#"{"label":"A"},{"label":"B","preview":"x"}"#),
+            ("?", r#"{"label":"A"},7"#),
+        ] {
+            assert_eq!(read(question, options), None, "{question} {options}");
+        }
+        assert_eq!(Choice::read(&parse_json(b"{}").unwrap()), None);
+
+        let lines = wrap(&format!("a bb {}", "x".repeat(30)), 10.0, 100.0);
+        assert_eq!(lines[0], "a bb");
+        assert_eq!(lines[1..].concat(), "x".repeat(30));
+
+        let input = parse_json(br#"{"questions":[{"question":"?","options":[{"label":"A"}]}]}"#);
+        for picks in ["[]", "[[]]", "[[1]]", "[0]", "[[0],[0]]", "null"] {
+            let picks = parse_json(picks.as_bytes()).unwrap();
+            assert_eq!(chosen(input.as_ref().unwrap(), &picks), None);
+        }
+    }
+
+    #[test]
     fn events_of_each_agent() {
         let notify = r#"{"type":"agent-turn-complete","thread-id":"t","turn-id":"1","cwd":"/a/b/","input-messages":["x"],"last-assistant-message":null}"#;
         let e = hook("codex", notify).unwrap();
@@ -1782,6 +2148,9 @@ mod tests {
         assert_eq!(all.list()[0].state, State::Done);
         assert!(all.follow_cloud(&[session(Some(State::Waiting), "Attend")], now));
         assert_eq!(all.list()[0].message, "Attend");
+        let news = "Claude : Attend une réponse · Notes 1/2";
+        assert_eq!(all.news(&all.list()[0], true), news);
+        assert_eq!(all.claude_asks(true).as_deref(), Some(news));
         // Claude Desktop was closed.
         assert!(!all.follow_cloud(&[], now) && all.follow_cloud(&[], now));
         assert!(all.list().is_empty());
@@ -1932,6 +2301,27 @@ mod tests {
         assert_eq!(order(&agents), "b a c d");
         agents.answer(first, false, now);
         assert_eq!(order(&agents), "a c b d");
+    }
+
+    #[test]
+    fn the_news_of_a_question_start_with_it() {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let hook = TcpStream::connect(server.local_addr().unwrap()).unwrap();
+        let (mut agents, now) = (Agents::default(), Instant::now());
+        let event = |options: &str| {
+            let input = format!(r#"{{"questions":[{{"question":"Tea?","options":[{options}]}}]}}"#);
+            let rest = format!(r#","tool_name":"AskUserQuestion","tool_input":{input}"#);
+            claude("PermissionRequest", &rest)
+        };
+        let news = |agents: &Agents| agents.news(&agents.list()[0], false);
+        // Only its window can show this one.
+        agents.apply(event(r#"{"label":"Yes"}"#), now);
+        assert_eq!(news(&agents), "Claude asks : orbit");
+        agents.ask(event(r#"{"label":"Yes"},{"label":"No"}"#), hook, now);
+        assert_eq!(news(&agents), "Claude asks : Tea?");
+        agents.apply(claude("Stop", ""), now);
+        assert_eq!(news(&agents), "Claude Code : Done");
+        assert_eq!(agents.claude_asks(false), None);
     }
 
     #[test]

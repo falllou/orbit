@@ -306,7 +306,10 @@ mod win {
                 From::Pointer(x, y) | From::Beside(_, (x, y)) => (x, y),
                 From::Sub(r, y) => (r.x, y),
             };
-            let mut panel = Panel::new(Options::default())?;
+            let mut panel = Panel::new(Options {
+                look: quick::look(),
+                ..Default::default()
+            })?;
             // On its screen, thus at its scale.
             panel.place(x as i32, y as i32, 1.0, 1.0)?;
             let scale = panel.scale();
@@ -484,7 +487,8 @@ mod win {
         let picture = side(PAD + 5.0);
         if let Some(rgb) = item.dot {
             let middle = (picture.x + 12.0, r.y + r.h / 2.0);
-            // Seen on black too.
+            // As it is, and seen on black too.
+            let c = &Canvas { look: None, ..*c };
             c.circle(middle, 6.5, color(0xffffff, 0.22));
             c.circle(middle, 5.5, color(rgb, 1.0));
         } else if !item.icon.is_empty() {
@@ -764,6 +768,7 @@ mod win {
     /// `--probe-menu`: pictures of a menu and of its submenus in %TEMP%. With `show`, the menu at the
     /// pointer instead, and in the log what was chosen.
     pub fn probe() -> Result<()> {
+        quick::read_accent();
         let sizes = vec![
             Item::act(1, "Petit"),
             Item::act(2, "Moyen").on(true),

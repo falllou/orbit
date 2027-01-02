@@ -394,6 +394,7 @@ pub use win::*;
 #[cfg(windows)]
 mod win {
     use super::*;
+    use crate::ambience::Ambience;
     use crate::panel::{self, Waker};
     use crate::sound::Sound;
     use std::cell::{Cell, OnceCell};
@@ -474,6 +475,15 @@ mod win {
     }
 
     impl Settings {
+        /// The drawing of an ambience on every screen, with the light and the speed chosen here.
+        pub fn scenery(&self, ambience: &Ambience) -> Settings {
+            let mut all = self.clone();
+            all.edit(None, |s| {
+                (s.scene, s.colour) = (Some(ambience.scene), ambience.colour.into());
+            });
+            all
+        }
+
         /// Changes one screen, or all those plugged in, and turns the wallpaper on.
         pub fn edit(&mut self, screen: Option<&str>, change: impl Fn(&mut Screen)) {
             for d in displays() {

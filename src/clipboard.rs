@@ -92,6 +92,8 @@ pub enum Action {
     Pin(u64, bool),
     /// Puts a new text on the clipboard, and in the history like any copy.
     Copy(String),
+    /// Puts a login code on the clipboard only: not in the history, nor in that of Windows.
+    CopySecret(String),
     Delete(u64),
     /// Deletes every entry that is not pinned. Snippets stay.
     Clear,
@@ -183,6 +185,7 @@ impl History {
                 self.push(content.clone());
                 return Some(content);
             }
+            Action::CopySecret(_) => {}
             Action::DeleteSnippet(name) => self.snippets.retain(|s| s.name != name),
         }
         None
@@ -394,6 +397,7 @@ mod win {
 
     const WM_ACTION: u32 = WM_APP;
 
+    #[derive(Clone)]
     pub struct Clipboard {
         pub history: Arc<Mutex<History>>,
         tx: Sender<Action>,
@@ -509,6 +513,12 @@ mod win {
                     },
                     WM_ACTION => {
                         while let Ok(action) = rx.try_recv() {
+                            if let Action::CopySecret(text) = &action {
+                                if let Err(e) = write_secret(hwnd, text) {
+                                    crate::log(&format!("clipboard not written: {e}"));
+                                }
+                                continue;
+                            }
                             let content = shared.lock().unwrap().apply(action);
                             if let Some(Err(e)) = content.map(|c| write(hwnd, &c)) {
                                 crate::log(&format!("clipboard not written: {e}"));
@@ -688,6 +698,22 @@ mod win {
         formats
             .iter()
             .try_for_each(|(format, bytes)| clipboard.set(*format, bytes))
+    }
+
+    /// For a login code. Windows is asked to keep it out of its history and of the other devices of
+    /// the user, and the programs that keep copies to leave it out.
+    fn write_secret(hwnd: HWND, text: &str) -> Result<()> {
+        let clipboard = Open::new(hwnd)?;
+        unsafe { EmptyClipboard()? };
+        // First: better not copied than kept.
+        for name in [
+            w!("ExcludeClipboardContentFromMonitorProcessing"),
+            w!("CanIncludeInClipboardHistory"),
+            w!("CanUploadToCloudClipboard"),
+        ] {
+            clipboard.set(unsafe { RegisterClipboardFormatW(name) }, &[0; 4])?;
+        }
+        clipboard.set(CF_UNICODETEXT.0 as u32, &utf16z(text))
     }
 
     fn wic() -> Result<IWICImagingFactory> {

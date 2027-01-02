@@ -100,7 +100,7 @@ pub use win::*;
 #[cfg(windows)]
 mod win {
     use super::*;
-    use crate::agents::{self, Agent, Mark, State, Step};
+    use crate::agents::{self, Agent, Choice, Mark, Pick, State, Step};
     use crate::call_apps::{self, App, Do as CallDo, Kind, Live, People, Person, Ring};
     use crate::controls::Audio;
     use crate::drawer::Site;
@@ -333,6 +333,13 @@ mod win {
         pub tool: Step,
         pub lines: Vec<String>,
         pub whole: bool,
+        /// What to choose instead of a yes or a no.
+        pub choice: Option<Choice>,
+        /// The answers chosen so far.
+        pub picked: Vec<usize>,
+        /// Which one it is, and of how many.
+        pub at: usize,
+        pub count: usize,
     }
 
     fn say(french: bool, fr: &'static str, en: &'static str) -> &'static str {
@@ -1309,7 +1316,11 @@ mod win {
             let face = self.face();
             if let Some(q) = &self.question {
                 let note = if q.whole { 0.0 } else { 22.0 };
-                let high = q.lines.len() as f32 * CODE_H + note + 10.0 + BUTTON_H;
+                let high = match &q.choice {
+                    Some(choice) if choice.many || q.at > 0 => choice.height() + 4.0 + BUTTON_H,
+                    Some(choice) => choice.height() + 18.0,
+                    None => q.lines.len() as f32 * CODE_H + note + 10.0 + BUTTON_H,
+                };
                 let y = (face.y + face.h).max(TOP + 82.0) + 10.0;
                 return rect(SIDE, y, w - 2.0 * SIDE, 12.0 + high + 12.0);
             }
@@ -1327,8 +1338,26 @@ mod win {
             rect(DETAIL, y, w - SIDE - DETAIL, (left - y).max(least))
         }
 
-        /// To refuse, then to allow what is asked, when it is shown whole.
-        fn buttons(&self, w: f32) -> Vec<(Rect, &'static str, bool)> {
+        /// The answers to choose from, each with its number.
+        fn answers(&self, w: f32) -> Vec<(Rect, usize)> {
+            let choice = self.question.as_ref().and_then(|q| q.choice.as_ref());
+            let Some(choice) = choice else {
+                return vec![];
+            };
+            let card = self.card(w);
+            let lines = choice.lines.len() as f32;
+            let mut y = card.y + 12.0 + lines * agents::ASK_H + agents::GAP;
+            let place = |(i, answer): (usize, &agents::Answer)| {
+                let r = rect(card.x + 14.0, y, card.w - 28.0, answer.height());
+                y += r.h + agents::GAP;
+                (r, i)
+            };
+            choice.answers.iter().enumerate().map(place).collect()
+        }
+
+        /// To refuse, then to allow what is asked, when it is shown whole. To move between
+        /// questions with choices. The main one is said to be so.
+        fn buttons(&self, w: f32) -> Vec<(Rect, &'static str, &'static str, Act, bool)> {
             let Some(q) = &self.question else {
                 return vec![];
             };
@@ -1336,16 +1365,42 @@ mod win {
             let y = card.y + card.h - 12.0 - BUTTON_H;
             let mut right = card.x + card.w - 14.0;
             let mut all = vec![];
-            for (label, allow) in [
-                (say(self.french, "Autoriser", "Allow"), true),
-                (say(self.french, "Refuser", "Refuse"), false),
-            ] {
-                if allow && !q.whole {
-                    continue;
+            let f = self.french;
+            let (yes, no) = match &q.choice {
+                Some(choice) => {
+                    let last = q.at + 1 == q.count;
+                    let next = match last {
+                        true => say(f, "Valider", "Send"),
+                        false => say(f, "Suivant", "Next"),
+                    };
+                    let ready = choice.many && !q.picked.is_empty();
+                    let pick = |pick| Act::Pick(q.number, pick);
+                    (
+                        ready.then(|| (icons::CHECK, next, pick(Pick::Next))),
+                        (q.at > 0).then(|| {
+                            (
+                                icons::ARROW_LEFT,
+                                say(f, "Retour", "Back"),
+                                pick(Pick::Back),
+                            )
+                        }),
+                    )
                 }
+                None => {
+                    let act = |allow| Act::Answer(q.number, allow);
+                    (
+                        (q.whole).then(|| (icons::CHECK, say(f, "Autoriser", "Allow"), act(true))),
+                        Some((icons::X, say(f, "Refuser", "Refuse"), act(false))),
+                    )
+                }
+            };
+            for (button, main) in [(yes, true), (no, false)] {
+                let Some((picture, label, act)) = button else {
+                    continue;
+                };
                 let wide = pill_width(label);
                 right -= wide;
-                all.push((rect(right, y, wide, BUTTON_H), label, allow));
+                all.push((rect(right, y, wide, BUTTON_H), picture, label, act, main));
                 right -= 8.0;
             }
             all
@@ -1355,9 +1410,10 @@ mod win {
             let mut all = vec![];
             if let Some(q) = &self.question {
                 let buttons = self.buttons(w).into_iter();
-                all.extend(
-                    buttons.map(|(r, _, yes)| (r, PaneAct::Hub(Act::Answer(q.number, yes)))),
-                );
+                all.extend(buttons.map(|(r, _, _, act, _)| (r, PaneAct::Hub(act))));
+                let answers = self.answers(w).into_iter();
+                let pick = |i| PaneAct::Hub(Act::Pick(q.number, Pick::Answer(i)));
+                all.extend(answers.map(|(r, i)| (r, pick(i))));
             }
             let chips = self.row(w, self.first).0.into_iter();
             all.extend(chips.map(|(i, r)| (r, PaneAct::Hub(self.chips[i].act.clone()))));
@@ -1406,7 +1462,10 @@ mod win {
                     20.0,
                 );
                 let ink = bold(13.0, AMBER);
-                let label = say(f, "Attend ton accord", "Needs your approval");
+                let label = match q.choice {
+                    Some(_) => say(f, "Attend ta réponse", "Needs your answer"),
+                    None => say(f, "Attend ton accord", "Needs your approval"),
+                };
                 let wide = c.measure(label, name.w, &ink).0;
                 c.text(label, name, &aligned(Align::Right, ink));
                 let left = Rect {
@@ -1510,9 +1569,80 @@ mod win {
             }
         }
 
+        fn draw_choice(
+            &self,
+            c: &Canvas,
+            r: Rect,
+            q: &Asked,
+            choice: &Choice,
+            over: Option<&PaneAct>,
+        ) {
+            let f = self.french;
+            let line = |text: &str, x: f32, y: f32, high: f32, ink: &Text| {
+                c.text(text, rect(x, y, r.x + r.w - x, high), ink);
+            };
+            for (i, text) in choice.lines.iter().enumerate() {
+                let y = r.y + i as f32 * agents::ASK_H;
+                line(text, r.x, y, agents::ASK_H, &bold(13.5, TEXT));
+            }
+            for ((place, i), answer) in self.answers(c.w).into_iter().zip(&choice.answers) {
+                let act = PaneAct::Hub(Act::Pick(q.number, Pick::Answer(i)));
+                let picked = q.picked.contains(&i);
+                let back = if over == Some(&act) { CHIP_OVER } else { CHIP };
+                c.fill(place, 10.0, back);
+                if picked {
+                    c.outline(place, 10.0, 1.2, BLUE);
+                }
+                let mut x = place.x + 12.0;
+                if choice.many {
+                    let tick = rect(x, place.y + agents::PAD + 2.0, 14.0, 14.0);
+                    if picked {
+                        c.fill(tick, 4.0, BLUE);
+                        icon(c, icons::CHECK, (tick.x + 7.0, tick.y + 7.0), 10.0, BACK);
+                    } else {
+                        c.outline(tick, 4.0, 1.4, SOFT);
+                    }
+                    x += 24.0;
+                }
+                let mut y = place.y + agents::PAD;
+                for text in &answer.label {
+                    line(text, x, y, agents::ASK_H, &bold(13.0, TEXT));
+                    y += agents::ASK_H;
+                }
+                for text in &answer.hint {
+                    line(text, x, y, agents::HINT_H, &style(11.5, SOFT));
+                    y += agents::HINT_H;
+                }
+            }
+            let buttons = choice.many || q.at > 0;
+            let about = match choice.many {
+                true => say(f, "Plusieurs réponses possibles", "Several answers allowed"),
+                false if buttons => "",
+                false => say(
+                    f,
+                    "Pour une autre réponse, écris-la dans sa fenêtre",
+                    "For another answer, type it in its window",
+                ),
+            };
+            let about = match (q.count, about) {
+                (1, about) => about.into(),
+                (count, "") => format!("{}/{count}", q.at + 1),
+                (count, about) => format!("{}/{count} · {about}", q.at + 1),
+            };
+            let high = if buttons { BUTTON_H } else { 18.0 };
+            line(&about, r.x, r.y + r.h - high, high, &style(12.0, SOFT));
+        }
+
         fn draw_question(&self, c: &Canvas, card: Rect, q: &Asked, over: Option<&PaneAct>) {
             let f = self.french;
             let r = rect(card.x + 14.0, card.y + 12.0, card.w - 28.0, card.h - 24.0);
+            for (r, picture, label, act, main) in self.buttons(c.w) {
+                let over = over == Some(&PaneAct::Hub(act));
+                pill(c, r, picture, label, main, over);
+            }
+            if let Some(choice) = &q.choice {
+                return self.draw_choice(c, r, q, choice, over);
+            }
             for (i, line) in q.lines.iter().enumerate() {
                 let place = rect(r.x, r.y + i as f32 * CODE_H, r.w, CODE_H);
                 let ink = match line.get(..2) {
@@ -1535,11 +1665,6 @@ mod win {
             icon(c, step_icon(&q.tool), (r.x + 9.0, y + 16.0), 15.0, SOFT);
             let label = rect(r.x + 24.0, y, 180.0, BUTTON_H);
             c.text(q.tool.label(f), label, &style(13.5, SOFT));
-            for (r, label, allow) in self.buttons(c.w) {
-                let over = over == Some(&PaneAct::Hub(Act::Answer(q.number, allow)));
-                let picture = if allow { icons::CHECK } else { icons::X };
-                pill(c, r, picture, label, allow, over);
-            }
         }
 
         /// What it was asked or answered, then its last steps, or its last change.
@@ -1709,8 +1834,40 @@ mod win {
                 tool: step(tool, ""),
                 lines: lines.iter().map(|l| l.to_string()).collect(),
                 whole,
+                choice: None,
+                picked: vec![],
+                at: 0,
+                count: 0,
             })
         };
+        // As an agent sends them.
+        let pick = |at: usize, picked: &[usize], questions: &str| {
+            let input = crate::json::parse_json(questions.as_bytes())?;
+            let choices = Choice::read(&input)?;
+            Some(Asked {
+                choice: Some(choices.get(at)?.clone()),
+                picked: picked.to_vec(),
+                at,
+                count: choices.len(),
+                ..ask("AskUserQuestion", &[], false)?
+            })
+        };
+        let menu = r#"{"questions":[{"question":"Où ranger les réglages du nouveau menu ?","header":"Réglages","multiSelect":false,"options":[{"label":"Dans un fichier à part (Recommended)","description":"Plus facile à partager, mais une sauvegarde de plus à faire."},{"label":"Avec les autres","description":"Rien de nouveau à sauvegarder. Un ancien profil se lit toujours."},{"label":"Nulle part","description":"Le menu reprend son état de départ à chaque lancement."}]}]}"#;
+        let tests = r#"{"questions":[{"question":"Quel style ?","options":[{"label":"Clair"},{"label":"Sombre"}]},{"question":"Quels tests lancer avant d'envoyer ?","header":"Tests","multiSelect":true,"options":[{"label":"Le menu","description":"42 tests, 3 secondes"},{"label":"Les réglages","description":"118 tests, 10 secondes"},{"label":"Tout","description":"479 tests, 30 secondes"}]}]}"#;
+        let words = "Des mots qui prennent autant de place que possible dans cette carte. ";
+        let options: Vec<_> = (1..=4)
+            .map(|i| {
+                format!(
+                    r#"{{"label":"Réponse {i}","description":"{}"}}"#,
+                    words.repeat(6)
+                )
+            })
+            .collect();
+        let tall = format!(
+            r#"{{"questions":[{{"question":"{}?","options":[{}],"multiSelect":true}}]}}"#,
+            words.repeat(2),
+            options.join(",")
+        );
         let push = ask("Bash", &["git push origin nouveau-menu"], true);
         // As wide as a question gets.
         let wide = "x".repeat(agents::COLUMNS);
@@ -1742,6 +1899,8 @@ mod win {
         );
         let mut both = sample(wait, "", &work, highest);
         both.links = vec!["Claude", "Codex"];
+        let mut tallest = sample(wait, "", &work, pick(0, &[1], &tall));
+        tallest.links = vec!["Claude", "Codex"];
         let idle = |mood| AgentsView {
             mood,
             ..view(None, None)
@@ -1755,6 +1914,12 @@ mod win {
             ("agents-ask", sample(wait, "", &work, push)),
             ("agents-long", sample(wait, "", &work[..3], long)),
             ("agents-highest", both),
+            ("agents-pick", sample(wait, "", &work, pick(0, &[], menu))),
+            (
+                "agents-pick-many",
+                sample(wait, "", &work, pick(1, &[0, 1], tests)),
+            ),
+            ("agents-pick-tallest", tallest),
             (
                 "agents-wait",
                 sample(wait, "Claude a besoin de ton accord", &[], None),
@@ -2873,6 +3038,17 @@ mod win {
                 let asks = whole || name == "agents-long";
                 assert_eq!((can(true), can(false)), (whole, asks), "{name}");
                 assert!(spots.iter().all(|(r, _)| r.y + r.h <= pane.height(500.0)));
+                assert!(pane.height(500.0) <= logic::VIEW_H, "{name}");
+                let picks = spots
+                    .iter()
+                    .filter(|(_, a)| matches!(a, PaneAct::Hub(Act::Pick(..))));
+                let wanted = match name {
+                    "agents-pick" => 3,
+                    // With a button to go on, and one to go back.
+                    "agents-pick-many" | "agents-pick-tallest" => 5,
+                    _ => 0,
+                };
+                assert_eq!(picks.count(), wanted, "{name}");
             }
         }
 

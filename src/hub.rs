@@ -92,6 +92,8 @@ pub enum Act {
     Agent(String, String),
     /// To the question of this number: whether it is allowed.
     Answer(u64, bool),
+    /// To the question of this number, which has choices.
+    Pick(u64, agents::Pick),
     NewTalk(String, String),
     StopAgent(String, String),
     Reply(String, String),
@@ -99,6 +101,8 @@ pub enum Act {
     ClearTile(String),
     /// A text the phone sent.
     CopyText(String),
+    /// The panel that searches the copies.
+    Paste,
     Extra(Do),
 }
 
@@ -161,7 +165,7 @@ pub fn icon(act: &Act) -> &'static str {
         Act::Agent(..) => icons::BOT,
         Act::Connect(_) => icons::LINK,
         Act::ClearTile(_) => icons::TERMINAL,
-        Act::CopyText(_) => icons::CLIPBOARD,
+        Act::CopyText(_) | Act::Paste => icons::CLIPBOARD,
         Act::Extra(what) => match what {
             Do::NewReminder => icons::ALARM_CLOCK,
             Do::Done(_) => icons::BELL_RING,
@@ -630,6 +634,11 @@ impl Hub {
         vital(|v| v.extras.set_still(still));
     }
 
+    /// See `crate::ambience`.
+    pub fn ambience_changed(&self) {
+        vital(|v| v.extras.ambience_changed());
+    }
+
     pub fn set_badges(&self, badges: impl FnOnce() -> Vec<(String, u32)>) {
         vital(|v| v.extras.set_badges(badges));
     }
@@ -638,8 +647,9 @@ impl Hub {
         vital(|v| v.calls.set_uses(uses));
     }
 
-    /// What deserves a message since the last call.
-    pub fn announce(&mut self) -> Option<String> {
+    /// What deserves a message since the last call, and whether the user is asked something: it
+    /// takes longer to read.
+    pub fn announce(&mut self) -> Option<(String, bool)> {
         let c = calls::texts(self.french);
         let state = vital(|v| v.calls.state())?;
         vital(|v| v.apps.as_ref().map(|a| a.set_calls(&state.calls)));
@@ -652,15 +662,16 @@ impl Hub {
             .collect();
         let before = std::mem::replace(&mut self.stopped, stopped);
         if alert.is_some() && alert != warned {
-            return Some(match alert? {
-                Alert::Speaking => c.speaking.into(),
-                Alert::Listening => c.listening.into(),
-            });
+            let text = match alert? {
+                Alert::Speaking => c.speaking,
+                Alert::Listening => c.listening,
+            };
+            return Some((text.into(), false));
         }
         if let (Some(was), Some(now)) = (was, muted)
             && was != now
         {
-            return Some(if now { c.muted } else { c.live }.into());
+            return Some((if now { c.muted } else { c.live }.into(), false));
         }
         let new = self.stopped.iter().find(|w| !before.contains(w))?;
         let list = self.agents.lock().unwrap();
@@ -668,12 +679,12 @@ impl Hub {
             .list()
             .iter()
             .find(|a| (&a.agent, &a.id) == (&new.0, &new.1))?;
-        let name = if a.agent == agents::CLOUD {
-            a.folder_name()
-        } else {
-            a.name()
-        };
-        Some(format!("{name} : {}", a.state.label(self.french)))
+        Some((list.news(a, self.french), a.state == agents::State::Waiting))
+    }
+
+    /// See `Agents::claude_asks`.
+    pub fn claude_asks(&self) -> Option<String> {
+        self.agents.lock().unwrap().claude_asks(self.french)
     }
 
     /// Shown in the closed island in place of the time: a film, a call, a tile of a script.
@@ -1058,6 +1069,10 @@ impl Hub {
             tool: q.tool.clone(),
             lines: q.lines.clone(),
             whole: q.whole,
+            choice: q.choices.get(q.at).cloned(),
+            picked: q.picks.get(q.at).cloned().unwrap_or_default(),
+            at: q.at,
+            count: q.choices.len(),
         });
         let chip = |a: &Agent| Chip {
             text: Some(a.folder_name())
@@ -1118,6 +1133,7 @@ impl Hub {
             "screenshot" => Act::Screenshot,
             "snip" => Act::Snip,
             "record" => Act::Film(false, false),
+            "paste" => Act::Paste,
             _ => (action.strip_prefix("app-"))
                 .and_then(|n| n.parse::<usize>().ok()?.checked_sub(1))
                 .map_or(Act::Nothing, Act::Open),
@@ -1141,6 +1157,10 @@ impl Hub {
             Act::Answer(number, allow) => {
                 let mut agents = self.agents.lock().unwrap();
                 agents.answer(number, allow, Instant::now());
+            }
+            Act::Pick(number, pick) => {
+                let mut agents = self.agents.lock().unwrap();
+                agents.pick(number, pick, Instant::now());
             }
             Act::Expand(g) => self.expanded = (self.expanded != Some(g)).then_some(g),
             Act::Mic => {
@@ -1256,7 +1276,7 @@ impl Hub {
             Act::Forget(agent, id) => self.agents.lock().unwrap().remove(&agent, &id),
             Act::ClearTile(id) => self.tiles.lock().unwrap().clear(&id),
             // The clipboard and the settings belong to the island.
-            Act::Connect(_) | Act::CopyText(_) => {}
+            Act::Connect(_) | Act::CopyText(_) | Act::Paste => {}
             Act::Extra(what) => return vital(|v| v.extras.act(what)).flatten(),
             act => self.control(act, percent),
         }
@@ -1345,8 +1365,8 @@ pub fn describe(french: bool, bindings: &[Binding]) -> Vec<Section> {
         Kind::Switch(agents::connected()),
     )
     .help(say(
-        "Claude Code et l'onglet Code de Claude Desktop. Ajoute ORBIT à leur fichier settings.json, dont une copie est gardée à côté. L'îlot montre alors ce que Claude fait, et tu peux y accepter ou refuser ce qu'il demande. Éteindre retire tout. Il faut Claude Code 2.1.335 ou plus récent.",
-        "Claude Code and the Code tab of Claude Desktop. Adds ORBIT to their settings.json file, and keeps a copy next to it. The island then shows what Claude does, and lets you allow or refuse what it asks. Turning this off removes it all. Needs Claude Code 2.1.335 or later.",
+        "Claude Code et l'onglet Code de Claude Desktop. Ajoute ORBIT à leur fichier settings.json, dont une copie est gardée à côté. L'îlot montre alors ce que Claude fait, et tu peux y accepter ou refuser ce qu'il demande, et répondre à ses questions. Éteindre retire tout. Il faut Claude Code 2.1.335 ou plus récent.",
+        "Claude Code and the Code tab of Claude Desktop. Adds ORBIT to their settings.json file, and keeps a copy next to it. The island then shows what Claude does, and lets you allow or refuse what it asks, and answer its questions. Turning this off removes it all. Needs Claude Code 2.1.335 or later.",
     ));
     let limits = Row::new(
         LIMITS,
@@ -1400,6 +1420,10 @@ pub fn describe(french: bool, bindings: &[Binding]) -> Vec<Section> {
             "record" => say(
                 "Une fois pour commencer, une fois pour finir.",
                 "Once to start, once to end.",
+            ),
+            "paste" => say(
+                "Cherche dans ton historique. Entrée colle là où tu écris.",
+                "Searches your history. Enter pastes where you are writing.",
             ),
             _ => say(
                 "Ouvre l'app rangée à cette place dans l'onglet Outils.",

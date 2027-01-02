@@ -5,6 +5,7 @@
 mod agenda;
 mod agents;
 mod alerts;
+mod ambience;
 #[cfg(windows)]
 mod app;
 mod band;
@@ -16,6 +17,7 @@ mod capture;
 mod chat;
 mod claude_app;
 mod clipboard;
+mod codes;
 mod config;
 mod control_panel;
 mod controls;
@@ -58,6 +60,7 @@ mod ocr;
 #[cfg(windows)]
 mod panel;
 mod panes;
+mod paste;
 mod perf;
 mod phone;
 #[cfg(windows)]
@@ -151,6 +154,8 @@ fn main() {
         return;
     }
     #[cfg(windows)]
+    ambience::from_command_line();
+    #[cfg(windows)]
     match std::env::args().nth(1).as_deref() {
         Some("--diagnostic") => return report("diagnostic", diagnostic::write().map(drop)),
         Some("--probe-scripts") => return report("scripts", scripts::probe()),
@@ -178,6 +183,7 @@ fn main() {
         Some("--probe-sound") => return report("sound", sound::probe()),
         Some("--probe-capture") => return report("capture", capture::probe()),
         Some("--probe-hotkeys") => return hotkeys::probe(),
+        Some("--probe-paste") => return report("copies", paste::probe()),
         Some("--probe-pick-app") => return report("app list", pick_app::probe()),
         Some("--probe-launcher") => return report("launcher", launcher::probe()),
         Some("--probe-control-panel") => return report("control panel", control_panel::probe()),

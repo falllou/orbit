@@ -87,6 +87,7 @@ enum Note {
     Levels,
     Badges(Vec<(String, u32)>),
     Still(bool),
+    Ambience,
     Track(Option<Track>),
     Agenda,
     /// The notifications changed.
@@ -174,6 +175,11 @@ impl Taskbar {
 
     pub fn agenda_changed(&self) {
         self.tell(Note::Agenda);
+    }
+
+    /// See `crate::ambience`.
+    pub fn ambience_changed(&self) {
+        self.tell(Note::Ambience);
     }
 
     /// No animation: pictures stop moving.
@@ -733,7 +739,10 @@ impl Desk {
         self.tray = tray_thread();
         let empty = layout::bar(self.settings.side(), 0.0, Want::default());
         for (screen, scale) in self.screens.clone() {
-            let panel = Panel::new(Options::default())?;
+            let panel = Panel::new(Options {
+                look: quick::look(),
+                ..Default::default()
+            })?;
             listen(panel.window);
             unsafe { DragAcceptFiles(panel.window, true) };
             self.bars.push(Bar {
@@ -1229,6 +1238,12 @@ impl Desk {
             Note::Pinned(pin, at) => self.add_pin(pin, at),
             Note::Badges(badges) => self.badges = badges,
             Note::Still(still) => self.still = still,
+            Note::Ambience => {
+                quick::read_accent();
+                for bar in &mut self.bars {
+                    bar.panel.look = quick::look();
+                }
+            }
             Note::Track(track) => self.track = track.filter(|t| !t.title.is_empty()),
             Note::Agenda => {
                 self.wake(Kind::Agenda, Duration::ZERO);
@@ -3142,7 +3157,10 @@ pub fn probe_pictures() -> Result<()> {
         down: Some(12_400_000.0),
         ..Default::default()
     };
-    let mut panel = Panel::new(Options::default())?;
+    let mut panel = Panel::new(Options {
+        look: quick::look(),
+        ..Default::default()
+    })?;
     for (fr, language) in [(true, "fr"), (false, "en")] {
         center::probe(fr)?;
         let all = widgets::invented(fr)?;
