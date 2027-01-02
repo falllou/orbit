@@ -3178,8 +3178,14 @@ impl App {
                     .map(|s| (s[0].app_id.clone(), s.len() as u32))
                     .collect()
             });
-            if let Some(text) = h.announce() {
-                self.flash = Some((Flash { text, level: None }, Instant::now() + FLASH));
+            if let Some((text, asks)) = h.announce() {
+                let time = if asks {
+                    self.settings.notice_time
+                } else {
+                    FLASH
+                };
+                let text = logic::one_line(&text);
+                self.flash = Some((Flash { text, level: None }, Instant::now() + time));
             }
         }
         self.follow_ring();
@@ -3216,7 +3222,17 @@ impl App {
             // A pointer already there must not open the card over it.
             self.pending = self.pending.filter(|p| !p.0);
         } else if let Some(n) = arrived().next() {
-            let text = logic::one_line(&format!("{} : {}", n.app, n.title));
+            let text = if n.app.starts_with("Claude") {
+                // Its title is only the name of the conversation.
+                let asks = self.hub.as_ref().and_then(Hub::claude_asks);
+                asks.unwrap_or_else(|| match &*n.body {
+                    "" => format!("{} : {}", n.app, n.title),
+                    body => format!("{} : {body} · {}", n.app, n.title),
+                })
+            } else {
+                format!("{} : {}", n.app, n.title)
+            };
+            let text = logic::one_line(&text);
             let end = Instant::now() + self.settings.notice_time;
             self.flash = Some((Flash { text, level: None }, end));
         }

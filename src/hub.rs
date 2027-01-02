@@ -647,8 +647,9 @@ impl Hub {
         vital(|v| v.calls.set_uses(uses));
     }
 
-    /// What deserves a message since the last call.
-    pub fn announce(&mut self) -> Option<String> {
+    /// What deserves a message since the last call, and whether the user is asked something: it
+    /// takes longer to read.
+    pub fn announce(&mut self) -> Option<(String, bool)> {
         let c = calls::texts(self.french);
         let state = vital(|v| v.calls.state())?;
         vital(|v| v.apps.as_ref().map(|a| a.set_calls(&state.calls)));
@@ -661,15 +662,16 @@ impl Hub {
             .collect();
         let before = std::mem::replace(&mut self.stopped, stopped);
         if alert.is_some() && alert != warned {
-            return Some(match alert? {
-                Alert::Speaking => c.speaking.into(),
-                Alert::Listening => c.listening.into(),
-            });
+            let text = match alert? {
+                Alert::Speaking => c.speaking,
+                Alert::Listening => c.listening,
+            };
+            return Some((text.into(), false));
         }
         if let (Some(was), Some(now)) = (was, muted)
             && was != now
         {
-            return Some(if now { c.muted } else { c.live }.into());
+            return Some((if now { c.muted } else { c.live }.into(), false));
         }
         let new = self.stopped.iter().find(|w| !before.contains(w))?;
         let list = self.agents.lock().unwrap();
@@ -677,12 +679,12 @@ impl Hub {
             .list()
             .iter()
             .find(|a| (&a.agent, &a.id) == (&new.0, &new.1))?;
-        let name = if a.agent == agents::CLOUD {
-            a.folder_name()
-        } else {
-            a.name()
-        };
-        Some(format!("{name} : {}", a.state.label(self.french)))
+        Some((list.news(a, self.french), a.state == agents::State::Waiting))
+    }
+
+    /// See `Agents::claude_asks`.
+    pub fn claude_asks(&self) -> Option<String> {
+        self.agents.lock().unwrap().claude_asks(self.french)
     }
 
     /// Shown in the closed island in place of the time: a film, a call, a tile of a script.

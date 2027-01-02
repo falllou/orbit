@@ -823,6 +823,37 @@ impl Agents {
         all.find(|q| q.agent == agent && q.id == id)
     }
 
+    /// What the closed island says of this one. It may cut the end: what matters comes first.
+    pub fn news(&self, a: &Agent, french: bool) -> String {
+        let label = a.state.label(french);
+        if a.agent == CLOUD {
+            return format!("Claude : {label} · {}", a.folder_name());
+        }
+        let asked = self.question(&a.agent, &a.id).map(|q| &q.tool);
+        let text = match asked.filter(|tool| tool.tool == CHOICES) {
+            Some(tool) => &tool.text,
+            // One that only its window can show: the event had no more than the name of the tool.
+            None if a.state == State::Waiting && a.message == CHOICES => a.folder_name(),
+            None => return format!("{} : {label}", a.name()),
+        };
+        let asks = if french {
+            "Question de Claude"
+        } else {
+            "Claude asks"
+        };
+        format!("{asks} : {text}")
+    }
+
+    /// The same, for a session of Claude that began to wait for the user a moment ago.
+    pub fn claude_asks(&self, french: bool) -> Option<String> {
+        let waits = |a: &&Agent| {
+            [CLOUD, "claude"].contains(&&*a.agent)
+                && a.state == State::Waiting
+                && a.since.elapsed() < Duration::from_secs(10)
+        };
+        Some(self.news(self.list.iter().find(waits)?, french))
+    }
+
     /// Number of the newest one.
     pub fn newest(&self) -> Option<u64> {
         self.questions.last().map(|q| q.number)
@@ -2117,6 +2148,9 @@ mod tests {
         assert_eq!(all.list()[0].state, State::Done);
         assert!(all.follow_cloud(&[session(Some(State::Waiting), "Attend")], now));
         assert_eq!(all.list()[0].message, "Attend");
+        let news = "Claude : Attend une réponse · Notes 1/2";
+        assert_eq!(all.news(&all.list()[0], true), news);
+        assert_eq!(all.claude_asks(true).as_deref(), Some(news));
         // Claude Desktop was closed.
         assert!(!all.follow_cloud(&[], now) && all.follow_cloud(&[], now));
         assert!(all.list().is_empty());
@@ -2267,6 +2301,27 @@ mod tests {
         assert_eq!(order(&agents), "b a c d");
         agents.answer(first, false, now);
         assert_eq!(order(&agents), "a c b d");
+    }
+
+    #[test]
+    fn the_news_of_a_question_start_with_it() {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let hook = TcpStream::connect(server.local_addr().unwrap()).unwrap();
+        let (mut agents, now) = (Agents::default(), Instant::now());
+        let event = |options: &str| {
+            let input = format!(r#"{{"questions":[{{"question":"Tea?","options":[{options}]}}]}}"#);
+            let rest = format!(r#","tool_name":"AskUserQuestion","tool_input":{input}"#);
+            claude("PermissionRequest", &rest)
+        };
+        let news = |agents: &Agents| agents.news(&agents.list()[0], false);
+        // Only its window can show this one.
+        agents.apply(event(r#"{"label":"Yes"}"#), now);
+        assert_eq!(news(&agents), "Claude asks : orbit");
+        agents.ask(event(r#"{"label":"Yes"},{"label":"No"}"#), hook, now);
+        assert_eq!(news(&agents), "Claude asks : Tea?");
+        agents.apply(claude("Stop", ""), now);
+        assert_eq!(news(&agents), "Claude Code : Done");
+        assert_eq!(agents.claude_asks(false), None);
     }
 
     #[test]
